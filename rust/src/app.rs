@@ -112,10 +112,23 @@ fn run_image_mode(
     tracker: &mut HandTracker,
     image_path: &Path,
 ) -> Result<(), Box<dyn Error>> {
-    let img = image::open(image_path)?.to_rgb8();
-    let (w, h) = img.dimensions();
-    let out = tracker.process_frame(img.as_raw(), w, h)?;
-    print_image_json(&out);
+    // A directory runs every image in name order as one video, so ROI tracking carries over.
+    let paths: Vec<PathBuf> = if image_path.is_dir() {
+        let mut v: Vec<PathBuf> = std::fs::read_dir(image_path)?
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.is_file())
+            .collect();
+        v.sort();
+        v
+    } else {
+        vec![image_path.to_path_buf()]
+    };
+    for path in paths {
+        let img = image::open(&path)?.to_rgb8();
+        let (w, h) = img.dimensions();
+        let out = tracker.process_frame(img.as_raw(), w, h)?;
+        print_image_json(&out);
+    }
     Ok(())
 }
 

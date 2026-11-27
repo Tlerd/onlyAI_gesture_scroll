@@ -39,6 +39,7 @@ gesture-scroll [--config <path>] [--models-dir <path>] [--verbose] [--image <pat
 
 - With no flags, the app reads `config.json` and `models/` next to the exe and opens the webcam.
 - `--image <path>` runs tracking on one image and prints the landmarks as JSON.
+  A folder path runs every image in name order as one video and prints one JSON line per image.
 
 The gestures and `config.json` keys are the same as in the main [README](../README.md).
 

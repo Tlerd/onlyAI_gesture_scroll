@@ -65,12 +65,18 @@ pub fn unproject_landmarks(
     out
 }
 
+/// Landmarks MediaPipe uses for the tracking ROI: wrist, thumb base and the two lower joints of
+/// each finger. Fingertips are left out, so a curled or mis-predicted fingertip cannot warp the ROI.
+pub const ROI_LANDMARKS: [usize; 12] = [0, 1, 2, 3, 5, 6, 9, 10, 13, 14, 17, 18];
+
 /// Derive the next frame's rotated square ROI from the previous 21 normalized landmarks.
+/// Matches MediaPipe `HandLandmarksToRectCalculator` plus `RectTransformationCalculator`
+/// (shift_y -0.1, scale 2.0, square long side).
 pub fn landmarks_to_roi(landmarks: &[[f32; 3]; 21], img_w: f32, img_h: f32) -> HandRoi {
     let x0 = landmarks[0][0] * img_w;
     let y0 = landmarks[0][1] * img_h;
-    let x1 = (0.5 * (landmarks[5][0] + landmarks[17][0]) + landmarks[9][0]) * 0.5 * img_w;
-    let y1 = (0.5 * (landmarks[5][1] + landmarks[17][1]) + landmarks[9][1]) * 0.5 * img_h;
+    let x1 = (0.5 * (landmarks[5][0] + landmarks[13][0]) + landmarks[9][0]) * 0.5 * img_w;
+    let y1 = (0.5 * (landmarks[5][1] + landmarks[13][1]) + landmarks[9][1]) * 0.5 * img_h;
 
     let rotation = normalize_angle(FRAC_PI_2 - (-(y1 - y0)).atan2(x1 - x0));
     let cos_neg = (-rotation).cos();
@@ -81,7 +87,8 @@ pub fn landmarks_to_roi(landmarks: &[[f32; 3]; 21], img_w: f32, img_h: f32) -> H
     let mut min_y = f32::INFINITY;
     let mut max_y = f32::NEG_INFINITY;
 
-    for lm in landmarks {
+    for &i in &ROI_LANDMARKS {
+        let lm = landmarks[i];
         let px = lm[0] * img_w;
         let py = lm[1] * img_h;
         let rx = px * cos_neg - py * sin_neg;
@@ -108,5 +115,42 @@ pub fn landmarks_to_roi(landmarks: &[[f32; 3]; 21], img_w: f32, img_h: f32) -> H
         cy_px,
         size_px,
         rotation_rad: rotation,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn upright_hand() -> [[f32; 3]; 21] {
+        // Wrist at the bottom, fingers pointing up, in normalized image coordinates.
+        let mut lm = [[0.5f32, 0.5, 0.0]; 21];
+        lm[0] = [0.50, 0.80, 0.0];
+        for (finger, x) in [(1usize, 0.40f32), (5, 0.45), (9, 0.50), (13, 0.55), (17, 0.60)] {
+            for j in 0..4 {
+                lm[finger + j] = [x, 0.65 - 0.05 * j as f32, 0.0];
+            }
+        }
+        lm
+    }
+
+    #[test]
+    fn roi_ignores_fingertips() {
+        let base = upright_hand();
+        let mut stretched = base;
+        // A bad fingertip prediction far away must not move or grow the ROI.
+        stretched[8] = [0.95, 0.05, 0.0];
+        stretched[20] = [0.05, 0.95, 0.0];
+        let a = landmarks_to_roi(&base, 640.0, 480.0);
+        let b = landmarks_to_roi(&stretched, 640.0, 480.0);
+        assert!((a.cx_px - b.cx_px).abs() < 1e-3);
+        assert!((a.cy_px - b.cy_px).abs() < 1e-3);
+        assert!((a.size_px - b.size_px).abs() < 1e-3);
+    }
+
+    #[test]
+    fn roi_upright_hand_has_no_rotation() {
+        let roi = landmarks_to_roi(&upright_hand(), 640.0, 480.0);
+        assert!(roi.rotation_rad.abs() < 1e-3);
     }
 }
