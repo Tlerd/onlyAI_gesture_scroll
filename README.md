@@ -14,6 +14,20 @@ Bạn không cần chạm vào chuột hoặc bàn phím.
 - Cuộn liên tục, tốc độ tăng theo độ mở của hai ngón.
 - Cửa sổ xem trước nhỏ luôn nằm trên cùng, hiển thị trạng thái hiện tại.
 
+## Tải về và chạy ngay (không cần cài đặt)
+
+1. Tải `gesture-scroll-windows-x64.zip` từ trang [Releases](https://github.com/Tlerd/onlyAI_gesture_scroll/releases/latest).
+2. Giải nén toàn bộ file zip vào một thư mục.
+3. Mở thư mục `gesture-scroll` và nháy đúp vào `gesture-scroll.exe`.
+
+Nếu Windows hiện "Windows protected your PC", bấm **More info** rồi **Run anyway**.
+Cảnh báo này xuất hiện vì file exe chưa được ký số.
+
+Bản tải về đã có sẵn mô hình MediaPipe, nên chạy được cả khi không có mạng.
+Để đổi cấu hình, sửa `config.json` nằm cạnh `gesture-scroll.exe`.
+
+Phần còn lại của tài liệu dành cho người muốn chạy từ mã nguồn.
+
 ## Yêu cầu
 
 - Windows 10 hoặc Windows 11.
@@ -252,6 +266,12 @@ Cấu trúc mã nguồn trong `src/gesture_scroll/`:
 | `config.py` | Đọc và kiểm tra `config.json` |
 
 Các tệp `PLAN*.md` ghi lại kế hoạch thiết kế của từng phiên bản.
+
+Để đóng gói bản exe và file zip phát hành (kết quả nằm trong `build/`):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File packaging\build.ps1
+```
 
 Ảnh minh họa cử chỉ trong `docs/gestures/` được dựng bằng three.js trong `tools/gesture-renderer/`.
 Để dựng lại ảnh sau khi chỉnh tư thế tay:

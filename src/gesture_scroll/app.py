@@ -26,6 +26,17 @@ from gesture_scroll.types import (
 )
 from gesture_scroll.win_input import InputController, KeyName, WindowsSendInputController
 
+def app_base_dir() -> Path:
+    """Folder that holds config.json and models/.
+
+    From source this is the working folder. In a PyInstaller exe it is the
+    exe's own folder, so a shortcut started elsewhere still finds its files.
+    """
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path.cwd()
+
+
 _DEFAULT_CONFIG_PATH = Path("config.json")
 _DEFAULT_MODEL_PATH = Path("models/hand_landmarker.task")
 _INFERENCE_MAX_WIDTH = 480
@@ -182,16 +193,17 @@ def main(argv: list[str] | None = None) -> int:
         prog="gesture-scroll",
         description="Control Windows scrolling and navigation using hand gestures.",
     )
+    base = app_base_dir()
     parser.add_argument(
         "--config",
         type=Path,
-        default=_DEFAULT_CONFIG_PATH,
+        default=base / _DEFAULT_CONFIG_PATH,
         help="Path to JSON configuration file (default: config.json).",
     )
     parser.add_argument(
         "--model",
         type=Path,
-        default=_DEFAULT_MODEL_PATH,
+        default=base / _DEFAULT_MODEL_PATH,
         help="Path to MediaPipe hand_landmarker.task file.",
     )
     parser.add_argument(
