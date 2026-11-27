@@ -269,12 +269,7 @@ mod tests {
         assert_eq!(action.locked_direction, Some(direction));
     }
 
-    fn enter_scrolling(
-        engine: &mut PinchGestureEngine,
-        direction: i8,
-        spread_ratio: f64,
-        t0: f64,
-    ) {
+    fn enter_scrolling(engine: &mut PinchGestureEngine, direction: i8, spread_ratio: f64, t0: f64) {
         enter_pinched(engine, direction, t0);
         let hand = if direction < 0 {
             make_pinch_hand(spread_ratio, 0.70, false, 0.5, 0.5, 1.0)
@@ -378,7 +373,14 @@ mod tests {
         for (index_ratio, middle_ratio) in [(0.20, 0.25), (0.20, 0.42), (0.42, 0.20)] {
             let mut engine = PinchGestureEngine::new(default_config());
             let act = engine.update(
-                Some(&make_pinch_hand(index_ratio, middle_ratio, false, 0.5, 0.5, 1.0)),
+                Some(&make_pinch_hand(
+                    index_ratio,
+                    middle_ratio,
+                    false,
+                    0.5,
+                    0.5,
+                    1.0,
+                )),
                 0.0,
             );
             assert_eq!(act.phase, GesturePhase::Idle);
@@ -683,20 +685,16 @@ mod tests {
 
         let mut t = 0.2;
         while t <= 5.5 {
-            let act = eng_scroll.update(
-                Some(&make_pinch_hand(0.70, 0.85, false, 0.5, 0.5, 1.0)),
-                t,
-            );
+            let act =
+                eng_scroll.update(Some(&make_pinch_hand(0.70, 0.85, false, 0.5, 0.5, 1.0)), t);
             assert_eq!(act.phase, GesturePhase::Scrolling);
             assert_eq!(act.action_type, ActionType::Scroll);
             t += 0.5;
         }
 
         while t <= 11.0 {
-            let paused = eng_scroll.update(
-                Some(&make_pinch_hand(0.70, 0.25, false, 0.5, 0.5, 1.0)),
-                t,
-            );
+            let paused =
+                eng_scroll.update(Some(&make_pinch_hand(0.70, 0.25, false, 0.5, 0.5, 1.0)), t);
             assert_eq!(paused.phase, GesturePhase::Scrolling);
             assert_eq!(paused.locked_direction, Some(1));
             assert_eq!(paused.scroll_speed, 0.0);
@@ -753,10 +751,7 @@ mod tests {
 
         let mut t = 4.0;
         while t <= 6.0 {
-            let act = engine.update(
-                Some(&make_pinch_hand(0.8, 0.8, true, 0.5, 0.5, 1.0)),
-                t,
-            );
+            let act = engine.update(Some(&make_pinch_hand(0.8, 0.8, true, 0.5, 0.5, 1.0)), t);
             assert_ne!(act.action_type, ActionType::ToggleEnabled);
             assert_eq!(act.mode, AppMode::Enabled);
             t += 0.1;

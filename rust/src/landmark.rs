@@ -5,13 +5,7 @@ use crate::palm::{HandRoi, normalize_angle, sample_rgb_bilinear};
 pub const LANDMARK_INPUT_SIZE: usize = 224;
 
 /// Crop/warp rotated square ROI from RGB image into 224x224x3 NHWC f32 in [0, 1].
-pub fn warp_roi_to_224(
-    rgb: &[u8],
-    width: u32,
-    height: u32,
-    roi: &HandRoi,
-    out: &mut Vec<f32>,
-) {
+pub fn warp_roi_to_224(rgb: &[u8], width: u32, height: u32, roi: &HandRoi, out: &mut Vec<f32>) {
     let w = width as usize;
     let h = height as usize;
     out.clear();
@@ -126,7 +120,13 @@ mod tests {
         // Wrist at the bottom, fingers pointing up, in normalized image coordinates.
         let mut lm = [[0.5f32, 0.5, 0.0]; 21];
         lm[0] = [0.50, 0.80, 0.0];
-        for (finger, x) in [(1usize, 0.40f32), (5, 0.45), (9, 0.50), (13, 0.55), (17, 0.60)] {
+        for (finger, x) in [
+            (1usize, 0.40f32),
+            (5, 0.45),
+            (9, 0.50),
+            (13, 0.55),
+            (17, 0.60),
+        ] {
             for j in 0..4 {
                 lm[finger + j] = [x, 0.65 - 0.05 * j as f32, 0.0];
             }

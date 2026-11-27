@@ -9,6 +9,7 @@ pub mod pacing;
 pub mod palm;
 pub mod pinch;
 pub mod preview;
+pub mod smoothing;
 pub mod tracker;
 pub mod types;
 pub mod win_input;

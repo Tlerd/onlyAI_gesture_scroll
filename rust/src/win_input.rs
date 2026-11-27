@@ -149,7 +149,10 @@ impl<S: InputSink> InputController for WindowsSendInputController<S> {
 
     fn press_key(&mut self, key: KeyName) {
         let vk_code = key_vk(key);
-        let events = [make_key_input(vk_code, false), make_key_input(vk_code, true)];
+        let events = [
+            make_key_input(vk_code, false),
+            make_key_input(vk_code, true),
+        ];
         self.sink.send(&events);
     }
 }

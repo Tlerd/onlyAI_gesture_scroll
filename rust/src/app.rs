@@ -7,6 +7,7 @@ use crate::config::{ensure_supported_gesture_mode, load_config};
 use crate::modes::ModesGestureEngine;
 use crate::pacing::{FrameRateLimiter, app_base_dir, target_fps_for_action};
 use crate::preview::Preview;
+use crate::smoothing::LandmarkSmoother;
 use crate::tracker::{HandTracker, TrackOutput};
 use crate::types::{ActionType, GestureAction};
 use crate::win_input::{InputController, NavigateDirection, WindowsSendInputController};
@@ -108,10 +109,7 @@ fn print_image_json(out: &TrackOutput) {
 }
 
 #[cfg(feature = "image-cli")]
-fn run_image_mode(
-    tracker: &mut HandTracker,
-    image_path: &Path,
-) -> Result<(), Box<dyn Error>> {
+fn run_image_mode(tracker: &mut HandTracker, image_path: &Path) -> Result<(), Box<dyn Error>> {
     // A directory runs every image in name order as one video, so ROI tracking carries over.
     let paths: Vec<PathBuf> = if image_path.is_dir() {
         let mut v: Vec<PathBuf> = std::fs::read_dir(image_path)?
@@ -133,10 +131,7 @@ fn run_image_mode(
 }
 
 #[cfg(not(feature = "image-cli"))]
-fn run_image_mode(
-    _tracker: &mut HandTracker,
-    _image_path: &Path,
-) -> Result<(), Box<dyn Error>> {
+fn run_image_mode(_tracker: &mut HandTracker, _image_path: &Path) -> Result<(), Box<dyn Error>> {
     Err("Built without 'image-cli' feature; rebuild with default features to use --image.".into())
 }
 
@@ -169,6 +164,7 @@ fn run_live(cli: &CliArgs) -> Result<(), Box<dyn Error>> {
     let target_fps = cfg.fps as u32;
     let mut camera = CameraStream::start_with(move || NokhwaCapture::open(cam_idx, target_fps))?;
     let mut engine = ModesGestureEngine::new(cfg.clone());
+    let mut smoother = LandmarkSmoother::new(cfg.landmark_min_cutoff, cfg.landmark_beta);
     let mut controller = WindowsSendInputController::new();
     let mut preview = Preview::new(
         cfg.preview_width as usize,
@@ -199,14 +195,15 @@ fn run_live(cli: &CliArgs) -> Result<(), Box<dyn Error>> {
 
         let timestamp_s = start.elapsed().as_secs_f64();
         let track_out = tracker.process_frame(rgb, frame.width, frame.height)?;
-        let action = engine.update(track_out.landmarks.as_ref().map(|l| l.as_slice()), timestamp_s);
+        let landmarks = smoother.apply(track_out.landmarks.as_ref(), timestamp_s);
+        let action = engine.update(landmarks.as_ref().map(|l| l.as_slice()), timestamp_s);
         dispatch_action(&mut controller, &action);
 
         if !preview.render(
             rgb,
             frame.width as usize,
             frame.height as usize,
-            track_out.landmarks.as_ref(),
+            landmarks.as_ref(),
             &action,
             fps_actual,
         ) {

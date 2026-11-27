@@ -198,11 +198,7 @@ fn iou(a: &RawDet, b: &RawDet) -> f32 {
     let area_a = (a.xmax - a.xmin).max(0.0) * (a.ymax - a.ymin).max(0.0);
     let area_b = (b.xmax - b.xmin).max(0.0) * (b.ymax - b.ymin).max(0.0);
     let union = area_a + area_b - inter_area;
-    if union > 0.0 {
-        inter_area / union
-    } else {
-        0.0
-    }
+    if union > 0.0 { inter_area / union } else { 0.0 }
 }
 
 /// Decode palm detector outputs and run weighted NMS; return best palm in normalized image coords.

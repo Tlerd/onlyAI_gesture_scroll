@@ -1,8 +1,8 @@
 use crate::config::AppConfig;
 use crate::geometry::{
-    PinchPair, apply_ema, count_extended_fingers, detect_pinch_pair, fingertip_centroid,
-    hand_anchor_point, hand_size, is_bunched_pose, is_fist_pose, is_thumb_pinch_clutch,
-    is_thumbs_up, pair_ratio,
+    apply_ema, count_extended_fingers, fingertip_centroid, hand_anchor_point, hand_size,
+    is_bunched_pose, is_finger_extended, is_fist_pose, is_thumb_pinch_clutch, is_thumbs_up,
+    pair_ratio,
 };
 use crate::pinch::PinchGestureEngine;
 use crate::types::{
@@ -48,10 +48,12 @@ enum ClutchStep {
     Armed {
         direction: Option<KeyName>,
         dom_offset: f64,
+        dx: f64,
     },
     Released {
         direction: Option<KeyName>,
         dom_offset: f64,
+        dx: f64,
     },
 }
 
@@ -88,10 +90,6 @@ impl BunchClutch {
         matches!(self.state, ClutchState::Holding | ClutchState::Armed)
     }
 
-    fn is_wait(&self) -> bool {
-        self.state == ClutchState::Wait
-    }
-
     fn reset(&mut self) {
         self.state = ClutchState::Wait;
         self.hold_start = None;
@@ -105,6 +103,17 @@ impl BunchClutch {
 
     fn mark_hand_seen(&mut self, timestamp_s: f64) {
         self.last_hand_seen_ts = Some(timestamp_s);
+    }
+
+    /// Signed horizontal drag from the anchor, in screen direction (positive is right).
+    fn horizontal_offset(&self) -> f64 {
+        let anchor = self.anchor.expect("anchor set when armed");
+        let raw_dx = self.smoothed_x.expect("smoothed_x set when armed") - anchor.0;
+        if self.config.flip_horizontal {
+            raw_dx
+        } else {
+            -raw_dx
+        }
     }
 
     fn compute_direction(&self) -> (KeyName, f64) {
@@ -198,35 +207,33 @@ impl BunchClutch {
                 ClutchStep::Armed {
                     direction: None,
                     dom_offset: 0.0,
+                    dx: 0.0,
                 }
             }
             ClutchState::Armed => {
                 if bunched {
                     self.unbunch_frames = 0;
                     let (cx, cy) = fingertip_centroid(lms);
-                    self.smoothed_x = Some(apply_ema(
-                        self.smoothed_x,
-                        cx,
-                        self.config.smoothing_alpha,
-                    ));
-                    self.smoothed_y = Some(apply_ema(
-                        self.smoothed_y,
-                        cy,
-                        self.config.smoothing_alpha,
-                    ));
+                    self.smoothed_x =
+                        Some(apply_ema(self.smoothed_x, cx, self.config.smoothing_alpha));
+                    self.smoothed_y =
+                        Some(apply_ema(self.smoothed_y, cy, self.config.smoothing_alpha));
                     let (direction, dom_offset) = self.compute_direction();
                     return ClutchStep::Armed {
                         direction: Some(direction),
                         dom_offset,
+                        dx: self.horizontal_offset(),
                     };
                 }
 
                 self.unbunch_frames += 1;
                 let (direction, dom_offset) = self.compute_direction();
+                let dx = self.horizontal_offset();
                 if self.unbunch_frames < UNBUNCH_RELEASE_FRAMES {
                     return ClutchStep::Armed {
                         direction: Some(direction),
                         dom_offset,
+                        dx,
                     };
                 }
 
@@ -235,6 +242,7 @@ impl BunchClutch {
                 ClutchStep::Released {
                     direction: Some(direction),
                     dom_offset,
+                    dx,
                 }
             }
         }
@@ -312,6 +320,7 @@ impl ArrowsSubEngine {
             ClutchStep::Armed {
                 direction,
                 dom_offset,
+                ..
             } => {
                 if let Some(dir) = direction
                     && dom_offset > self.config.arrow_threshold
@@ -333,6 +342,7 @@ impl ArrowsSubEngine {
             ClutchStep::Released {
                 direction,
                 dom_offset,
+                ..
             } => {
                 self.just_released = true;
                 if let Some(dir) = direction
@@ -354,25 +364,43 @@ impl ArrowsSubEngine {
 struct NavigateSubEngine {
     config: AppConfig,
     clutch: BunchClutch,
-    esc_latched: bool,
-    esc_hold_start: Option<f64>,
+    /// Last frame where index and middle fingertips touched in the two-finger pose.
+    esc_touch_ts: Option<f64>,
     just_released: bool,
+}
+
+/// Index and middle fingers out, ring and pinky folded.
+fn is_two_finger_pose(lms: &[Landmark]) -> bool {
+    is_finger_extended(lms, 8, 6, 0)
+        && is_finger_extended(lms, 12, 10, 0)
+        && !is_finger_extended(lms, 16, 14, 0)
+        && !is_finger_extended(lms, 20, 18, 0)
+}
+
+/// Navigate label for a signed horizontal drag: left is Back, right is Forward.
+fn navigate_label(dx: f64, threshold: f64) -> Option<&'static str> {
+    if dx.abs() <= threshold {
+        None
+    } else if dx < 0.0 {
+        Some("BACK")
+    } else {
+        Some("FWD")
+    }
 }
 
 impl NavigateSubEngine {
     fn new(config: AppConfig) -> Self {
-        let clutch = BunchClutch::new(config.clone(), false);
+        let clutch = BunchClutch::new(config.clone(), true);
         Self {
             config,
             clutch,
-            esc_latched: false,
-            esc_hold_start: None,
+            esc_touch_ts: None,
             just_released: false,
         }
     }
 
     fn is_busy(&self) -> bool {
-        self.clutch.is_busy() || self.esc_hold_start.is_some() || self.just_released
+        self.clutch.is_busy() || self.esc_touch_ts.is_some() || self.just_released
     }
 
     fn action(
@@ -399,7 +427,7 @@ impl NavigateSubEngine {
     fn on_fist_hold(&mut self, timestamp_s: f64, exit_progress: f64) -> GestureAction {
         self.clutch.reset();
         self.clutch.mark_hand_seen(timestamp_s);
-        self.esc_hold_start = None;
+        self.esc_touch_ts = None;
         self.just_released = false;
         self.action(
             ActionType::None,
@@ -409,14 +437,52 @@ impl NavigateSubEngine {
         )
     }
 
+    /// Esc: touch index and middle fingertips together, then spread them into a V.
+    /// Fires once per touch. The spread must come within `esc_window_s` of the last touch.
+    fn update_esc(&mut self, lms: &[Landmark], timestamp_s: f64) -> Option<GestureAction> {
+        let two = is_two_finger_pose(lms);
+        let ratio = pair_ratio(lms, 8, 12);
+        let spread_status = "NAVIGATE | ESC: SPREAD".to_string();
+        // Leaving the two-finger pose or waiting too long drops the touch, so an
+        // unrelated V sign later cannot fire Esc. The current frame can still re-arm.
+        if self.esc_touch_ts.is_some_and(|touch_ts| {
+            !two || timestamp_s - touch_ts > self.config.esc_window_s + TIME_EPS
+        }) {
+            self.esc_touch_ts = None;
+        }
+        match self.esc_touch_ts {
+            None => {
+                let thumb_clear = pair_ratio(lms, 4, 8) >= self.config.pinch_close_ratio
+                    && pair_ratio(lms, 4, 12) >= self.config.pinch_close_ratio;
+                if two && thumb_clear && ratio < self.config.esc_touch_ratio {
+                    self.esc_touch_ts = Some(timestamp_s);
+                    return Some(self.action(ActionType::None, None, 0.0, spread_status));
+                }
+                None
+            }
+            Some(_) => {
+                if ratio > self.config.esc_spread_ratio {
+                    self.esc_touch_ts = None;
+                    return Some(self.action(
+                        ActionType::KeyPress,
+                        Some(KeyName::Esc),
+                        0.0,
+                        "NAVIGATE | ESC".to_string(),
+                    ));
+                }
+                if ratio < self.config.esc_touch_ratio {
+                    self.esc_touch_ts = Some(timestamp_s);
+                }
+                Some(self.action(ActionType::None, None, 0.0, spread_status))
+            }
+        }
+    }
+
     fn update(&mut self, landmarks: Option<&[Landmark]>, timestamp_s: f64) -> GestureAction {
         self.just_released = false;
         let Some(lms) = landmarks else {
-            self.esc_hold_start = None;
+            self.esc_touch_ts = None;
             self.clutch.update(None, timestamp_s);
-            if self.clutch.is_wait() {
-                self.esc_latched = false;
-            }
             return self.action(
                 ActionType::None,
                 None,
@@ -426,41 +492,15 @@ impl NavigateSubEngine {
         };
 
         let step = self.clutch.update(Some(lms), timestamp_s);
-        let index_ratio = pair_ratio(lms, 4, 8);
-        let middle_ratio = pair_ratio(lms, 4, 12);
-
-        if self.esc_latched && index_ratio >= self.config.pinch_open_ratio {
-            self.esc_latched = false;
-        }
-
-        if matches!(step, ClutchStep::Wait)
-            && !self.esc_latched
-            && !is_bunched_pose(lms, self.config.bunch_ratio)
-            && detect_pinch_pair(index_ratio, middle_ratio, &self.config) == Some(PinchPair::Index)
-        {
-            let hold_start = *self.esc_hold_start.get_or_insert(timestamp_s);
-            let elapsed = (timestamp_s - hold_start).max(0.0);
-            let progress = (elapsed / self.config.esc_hold_s).min(1.0);
-            if elapsed + TIME_EPS >= self.config.esc_hold_s {
-                self.esc_latched = true;
-                self.esc_hold_start = None;
-                return self.action(
-                    ActionType::KeyPress,
-                    Some(KeyName::Esc),
-                    0.0,
-                    "NAVIGATE | ESC".to_string(),
-                );
+        if matches!(step, ClutchStep::Wait) {
+            if let Some(action) = self.update_esc(lms, timestamp_s) {
+                return action;
             }
-            return self.action(
-                ActionType::None,
-                None,
-                progress,
-                format!("NAVIGATE | ESC {}%", (progress * 100.0) as i32),
-            );
+        } else {
+            self.esc_touch_ts = None;
         }
 
-        self.esc_hold_start = None;
-
+        let threshold = self.config.arrow_threshold;
         match step {
             ClutchStep::Wait | ClutchStep::NoHand => {
                 self.action(ActionType::None, None, 0.0, "NAVIGATE | WAIT".to_string())
@@ -471,56 +511,34 @@ impl NavigateSubEngine {
                 hold_progress,
                 format!("NAVIGATE | HOLD {}%", (hold_progress * 100.0) as i32),
             ),
-            ClutchStep::Armed {
-                direction,
-                dom_offset,
-            } => {
-                if dom_offset > self.config.arrow_threshold
-                    && matches!(direction, Some(KeyName::Left | KeyName::Right))
-                {
-                    let label = if direction == Some(KeyName::Left) {
-                        "BACK"
-                    } else {
-                        "FWD"
-                    };
-                    return self.action(
-                        ActionType::None,
-                        None,
-                        0.0,
-                        format!("NAVIGATE | ARMED -> {label}"),
-                    );
-                }
+            ClutchStep::Armed { dx, .. } => {
+                let target = navigate_label(dx, threshold).unwrap_or("CANCEL");
                 self.action(
                     ActionType::None,
                     None,
                     0.0,
-                    "NAVIGATE | ARMED -> CANCEL".to_string(),
+                    format!("NAVIGATE | ARMED -> {target}"),
                 )
             }
-            ClutchStep::Released {
-                direction,
-                dom_offset,
-            } => {
+            ClutchStep::Released { dx, .. } => {
                 self.just_released = true;
-                if dom_offset > self.config.arrow_threshold {
-                    if direction == Some(KeyName::Left) {
-                        return self.action(
-                            ActionType::SwipeBack,
-                            None,
-                            0.0,
-                            "NAVIGATE | BACK".to_string(),
-                        );
-                    }
-                    if direction == Some(KeyName::Right) {
-                        return self.action(
-                            ActionType::SwipeForward,
-                            None,
-                            0.0,
-                            "NAVIGATE | FWD".to_string(),
-                        );
+                match navigate_label(dx, threshold) {
+                    Some("BACK") => self.action(
+                        ActionType::SwipeBack,
+                        None,
+                        0.0,
+                        "NAVIGATE | BACK".to_string(),
+                    ),
+                    Some(_) => self.action(
+                        ActionType::SwipeForward,
+                        None,
+                        0.0,
+                        "NAVIGATE | FWD".to_string(),
+                    ),
+                    None => {
+                        self.action(ActionType::None, None, 0.0, "NAVIGATE | CANCEL".to_string())
                     }
                 }
-                self.action(ActionType::None, None, 0.0, "NAVIGATE | CANCEL".to_string())
             }
         }
     }
@@ -539,6 +557,8 @@ pub struct ModesGestureEngine {
     select_finger_count: Option<usize>,
     select_hold_start: Option<f64>,
     fist_hold_start: Option<f64>,
+    /// Last frame that looked like a fist. A short misread inside a fist hold is ignored.
+    last_fist_ts: Option<f64>,
     last_hand_seen_ts: Option<f64>,
     scroll_engine: Option<PinchGestureEngine>,
     arrows_engine: Option<ArrowsSubEngine>,
@@ -559,6 +579,7 @@ impl ModesGestureEngine {
             select_finger_count: None,
             select_hold_start: None,
             fist_hold_start: None,
+            last_fist_ts: None,
             last_hand_seen_ts: None,
             scroll_engine: None,
             arrows_engine: None,
@@ -572,7 +593,14 @@ impl ModesGestureEngine {
         self.last_activity_ts = None;
         self.sleep_fist_hold_start = None;
         self.sleep_fist_latched = false;
+        self.last_fist_ts = None;
         self.clear_mode_state();
+    }
+
+    /// True while the last fist frame is at most `fist_grace_s` old.
+    fn within_fist_grace(&self, timestamp_s: f64) -> bool {
+        self.last_fist_ts
+            .is_some_and(|last| timestamp_s - last <= self.config.fist_grace_s + TIME_EPS)
     }
 
     fn clear_wake_hold(&mut self) {
@@ -640,7 +668,10 @@ impl ModesGestureEngine {
         }
         match self.locked_mode {
             Some(LockedMode::Scroll) => {
-                matches!(action.phase, GesturePhase::Pinched | GesturePhase::Scrolling)
+                matches!(
+                    action.phase,
+                    GesturePhase::Pinched | GesturePhase::Scrolling
+                )
             }
             Some(LockedMode::Arrows) => self
                 .arrows_engine
@@ -681,9 +712,9 @@ impl ModesGestureEngine {
     }
 
     fn handle_sleep(&mut self, landmarks: Option<&[Landmark]>, timestamp_s: f64) -> GestureAction {
-        let Some(lms) = landmarks.filter(|l| {
-            hand_size(l) >= self.config.pinch_min_hand_size && is_thumbs_up(l)
-        }) else {
+        let Some(lms) = landmarks
+            .filter(|l| hand_size(l) >= self.config.pinch_min_hand_size && is_thumbs_up(l))
+        else {
             self.clear_wake_hold();
             return GestureAction {
                 action_type: ActionType::None,
@@ -748,7 +779,8 @@ impl ModesGestureEngine {
         landmarks: Option<&[Landmark]>,
         timestamp_s: f64,
     ) -> GestureAction {
-        let Some(lms) = landmarks.filter(|l| hand_size(l) >= self.config.pinch_min_hand_size) else {
+        let Some(lms) = landmarks.filter(|l| hand_size(l) >= self.config.pinch_min_hand_size)
+        else {
             self.clear_selection();
             self.sleep_fist_hold_start = None;
             self.sleep_fist_latched = false;
@@ -768,7 +800,12 @@ impl ModesGestureEngine {
             };
         };
 
-        if is_fist_pose(lms, self.config.pinch_close_ratio) {
+        let fist_now = is_fist_pose(lms, self.config.pinch_close_ratio);
+        if fist_now {
+            self.last_fist_ts = Some(timestamp_s);
+        }
+        let fist_in_progress = self.sleep_fist_latched || self.sleep_fist_hold_start.is_some();
+        if fist_now || (fist_in_progress && self.within_fist_grace(timestamp_s)) {
             self.clear_selection();
             if self.sleep_fist_latched {
                 if self.should_auto_sleep(timestamp_s) {
@@ -786,7 +823,7 @@ impl ModesGestureEngine {
             let hold_start = *self.sleep_fist_hold_start.get_or_insert(timestamp_s);
             let elapsed = (timestamp_s - hold_start).max(0.0);
             let progress = (elapsed / self.config.sleep_fist_hold_s).min(1.0);
-            if elapsed + TIME_EPS >= self.config.sleep_fist_hold_s
+            if (fist_now && elapsed + TIME_EPS >= self.config.sleep_fist_hold_s)
                 || self.should_auto_sleep(timestamp_s)
             {
                 return self.enter_sleep();
@@ -874,12 +911,9 @@ impl ModesGestureEngine {
         }
     }
 
-    fn handle_locked(
-        &mut self,
-        landmarks: Option<&[Landmark]>,
-        timestamp_s: f64,
-    ) -> GestureAction {
-        let Some(lms) = landmarks.filter(|l| hand_size(l) >= self.config.pinch_min_hand_size) else {
+    fn handle_locked(&mut self, landmarks: Option<&[Landmark]>, timestamp_s: f64) -> GestureAction {
+        let Some(lms) = landmarks.filter(|l| hand_size(l) >= self.config.pinch_min_hand_size)
+        else {
             self.fist_hold_start = None;
             if self.config.mode_timeout_s > 0.0
                 && let Some(seen) = self.last_hand_seen_ts
@@ -908,22 +942,35 @@ impl ModesGestureEngine {
             Some(LockedMode::Arrows | LockedMode::Navigate)
         ) && is_bunched_pose(lms, self.config.bunch_ratio);
 
-        if !suppress_fist && is_fist_pose(lms, self.config.pinch_close_ratio) {
+        let fist_now = !suppress_fist && is_fist_pose(lms, self.config.pinch_close_ratio);
+        if fist_now {
+            self.last_fist_ts = Some(timestamp_s);
+        }
+        if fist_now || (self.fist_hold_start.is_some() && self.within_fist_grace(timestamp_s)) {
             self.last_activity_ts = Some(timestamp_s);
             let hold_start = *self.fist_hold_start.get_or_insert(timestamp_s);
             let elapsed = (timestamp_s - hold_start).max(0.0);
-            if elapsed + TIME_EPS >= self.config.mode_exit_hold_s {
+            if fist_now && elapsed + TIME_EPS >= self.config.mode_exit_hold_s {
                 return self.exit_to_idle("AWAKE | SELECT", true);
             }
 
             let exit_progress = (elapsed / self.config.mode_exit_hold_s).min(1.0);
             return match self.locked_mode.expect("locked_mode set") {
                 LockedMode::Scroll => {
-                    let mut inner = self
-                        .scroll_engine
-                        .as_mut()
-                        .expect("scroll_engine set")
-                        .update(Some(lms), timestamp_s);
+                    let scroll = self.scroll_engine.as_mut().expect("scroll_engine set");
+                    let mut inner = if fist_now {
+                        scroll.update(Some(lms), timestamp_s)
+                    } else {
+                        // A misread frame inside the fist grace must never reach the pinch
+                        // engine: it could look like a pinch and scroll during the exit.
+                        scroll.reset();
+                        GestureAction {
+                            action_type: ActionType::None,
+                            phase: GesturePhase::Idle,
+                            mode: AppMode::Enabled,
+                            ..Default::default()
+                        }
+                    };
                     inner.active_mode = Some(LockedMode::Scroll);
                     inner.hold_progress = exit_progress;
                     inner.status_text =
@@ -978,10 +1025,10 @@ impl GestureEngine for ModesGestureEngine {
 mod tests {
     use super::*;
     use crate::config::default_config;
-    use crate::geometry::{is_bunched_pose, is_fist_pose, is_thumbs_up};
+    use crate::geometry::{is_fist_pose, is_thumbs_up};
     use crate::test_helpers::{
         make_bunch, make_fingers, make_fist, make_one_finger_middle_on_thumb, make_open_palm,
-        make_pinch_hand, make_thumbs_up,
+        make_pinch_hand, make_thumbs_up, make_v_sign,
     };
     use crate::types::{ActionType, AppMode, GesturePhase, KeyName, LockedMode};
 
@@ -1172,7 +1219,8 @@ mod tests {
 
             eng_c.update(Some(&make_bunch(0.5, 0.5, 0.40, 1.0)), t_locked + 25.1);
             eng_c.update(Some(&make_bunch(0.5, 0.5, 0.40, 1.0)), t_locked + 25.2);
-            let not_yet = eng_c.update(Some(&make_fingers(4, true, 0.5, 0.5, 1.0)), t_locked + 35.1);
+            let not_yet =
+                eng_c.update(Some(&make_fingers(4, true, 0.5, 0.5, 1.0)), t_locked + 35.1);
             assert_eq!(not_yet.phase, GesturePhase::Active);
             let slept = eng_c.update(Some(&make_fingers(4, true, 0.5, 0.5, 1.0)), t_locked + 35.2);
             assert_eq!(slept.phase, GesturePhase::Sleeping);
@@ -1219,7 +1267,7 @@ mod tests {
         assert!(approx_eq(f_mid.hold_progress, 0.5));
         assert!(f_mid.status_text.contains("SLEEP"));
 
-        let rel = eng.update(Some(&make_fingers(4, true, 0.5, 0.5, 1.0)), t_awake + 0.8);
+        let rel = eng.update(Some(&make_fingers(4, true, 0.5, 0.5, 1.0)), t_awake + 0.9);
         assert_eq!(rel.phase, GesturePhase::Idle);
         assert!(approx_eq(rel.hold_progress, 0.0));
 
@@ -1249,29 +1297,29 @@ mod tests {
             assert_eq!(f_short.active_mode, Some(expected_mode));
             assert_eq!(f_short.action_type, ActionType::None);
 
-            let rel = eng.update(Some(&make_fingers(4, true, 0.5, 0.5, 1.0)), t_locked + 0.4);
+            let rel = eng.update(Some(&make_fingers(4, true, 0.5, 0.5, 1.0)), t_locked + 0.6);
             assert_eq!(rel.active_mode, Some(expected_mode));
 
-            eng.update(Some(&make_fist(0.5, 0.5, 1.0)), t_locked + 0.5);
-            let f_mid = eng.update(Some(&make_fist(0.5, 0.5, 1.0)), t_locked + 0.7);
+            eng.update(Some(&make_fist(0.5, 0.5, 1.0)), t_locked + 0.7);
+            let f_mid = eng.update(Some(&make_fist(0.5, 0.5, 1.0)), t_locked + 0.9);
             assert_eq!(f_mid.active_mode, Some(expected_mode));
             assert!(f_mid.hold_progress > 0.0);
 
-            let exited = eng.update(Some(&make_fist(0.5, 0.5, 1.0)), t_locked + 0.8);
+            let exited = eng.update(Some(&make_fist(0.5, 0.5, 1.0)), t_locked + 1.0);
             assert_eq!(exited.phase, GesturePhase::Idle);
             assert_eq!(exited.mode, AppMode::Enabled);
             assert_eq!(exited.active_mode, None);
             assert_eq!(exited.action_type, ActionType::None);
 
-            for dt in [0.9, 1.5, 2.5] {
+            for dt in [1.1, 1.5, 2.5] {
                 let latched = eng.update(Some(&make_fist(0.5, 0.5, 1.0)), t_locked + dt);
                 assert_eq!(latched.phase, GesturePhase::Idle);
                 assert_eq!(latched.mode, AppMode::Enabled);
             }
 
-            eng.update(Some(&make_fingers(4, true, 0.5, 0.5, 1.0)), t_locked + 2.6);
-            eng.update(Some(&make_fist(0.5, 0.5, 1.0)), t_locked + 2.7);
-            let slept = eng.update(Some(&make_fist(0.5, 0.5, 1.0)), t_locked + 3.7);
+            eng.update(Some(&make_fingers(4, true, 0.5, 0.5, 1.0)), t_locked + 2.8);
+            eng.update(Some(&make_fist(0.5, 0.5, 1.0)), t_locked + 2.9);
+            let slept = eng.update(Some(&make_fist(0.5, 0.5, 1.0)), t_locked + 3.9);
             assert_eq!(slept.phase, GesturePhase::Sleeping);
         }
 
@@ -1747,72 +1795,106 @@ mod tests {
         assert_eq!(no_swipe.action_type, ActionType::None);
     }
 
+    /// Two-finger pose (index + middle out) with the two fingertips `gap` apart in x.
+    fn two_finger_gap(gap: f64) -> [Landmark; 21] {
+        let mut lm = make_v_sign(0.5, 0.5, 1.0);
+        let center = 0.5 - 0.04;
+        lm[8].x = center - gap / 2.0;
+        lm[12].x = center + gap / 2.0;
+        lm
+    }
+
     #[test]
-    fn test_navigate_esc_once_per_pinch_and_bunch_does_not_trigger_esc() {
+    fn test_navigate_esc_touch_then_spread_fires_once() {
         let mut eng = ModesGestureEngine::new(default_config());
-        let t_locked = lock_mode(&mut eng, 3, 0.0);
+        let t = lock_mode(&mut eng, 3, 0.0) + 0.1;
 
-        let p0 = eng.update(
-            Some(&make_pinch_hand(0.25, 0.80, true, 0.5, 0.5, 1.0)),
-            t_locked + 0.1,
-        );
-        assert_eq!(p0.action_type, ActionType::None);
-        assert!(approx_eq(p0.hold_progress, 0.0));
+        let touch = eng.update(Some(&two_finger_gap(0.02)), t);
+        assert_eq!(touch.action_type, ActionType::None);
+        assert!(touch.status_text.contains("ESC: SPREAD"));
+        let mid = eng.update(Some(&two_finger_gap(0.06)), t + 0.1);
+        assert_eq!(mid.action_type, ActionType::None);
 
-        let p_mid = eng.update(
-            Some(&make_pinch_hand(0.25, 0.80, true, 0.5, 0.5, 1.0)),
-            t_locked + 0.3,
-        );
-        assert_eq!(p_mid.action_type, ActionType::None);
-        assert!(approx_eq(p_mid.hold_progress, 0.2 / 0.3));
+        let esc = eng.update(Some(&two_finger_gap(0.12)), t + 0.2);
+        assert_eq!(esc.action_type, ActionType::KeyPress);
+        assert_eq!(esc.key_name, Some(KeyName::Esc));
+        assert_eq!(esc.active_mode, Some(LockedMode::Navigate));
 
-        let esc1 = eng.update(
-            Some(&make_pinch_hand(0.25, 0.80, true, 0.5, 0.5, 1.0)),
-            t_locked + 0.4,
-        );
-        assert_eq!(esc1.action_type, ActionType::KeyPress);
-        assert_eq!(esc1.key_name, Some(KeyName::Esc));
-        assert_eq!(esc1.active_mode, Some(LockedMode::Navigate));
-
-        for (ratio, dt) in [(0.25, 0.5), (0.36, 0.7), (0.30, 0.9), (0.44, 1.1), (0.20, 1.5)] {
-            let act = eng.update(
-                Some(&make_pinch_hand(ratio, 0.80, true, 0.5, 0.5, 1.0)),
-                t_locked + dt,
-            );
-            assert_eq!(act.action_type, ActionType::None);
+        // Holding the V open does not repeat Esc.
+        for k in 1..6 {
+            let a = eng.update(Some(&two_finger_gap(0.12)), t + 0.2 + 0.1 * k as f64);
+            assert_eq!(a.action_type, ActionType::None);
         }
 
-        let rel = eng.update(
-            Some(&make_pinch_hand(0.50, 0.80, true, 0.5, 0.5, 1.0)),
-            t_locked + 1.6,
-        );
-        assert_eq!(rel.action_type, ActionType::None);
-
-        eng.update(
-            Some(&make_pinch_hand(0.25, 0.80, true, 0.5, 0.5, 1.0)),
-            t_locked + 1.7,
-        );
-        let esc2 = eng.update(
-            Some(&make_pinch_hand(0.25, 0.80, true, 0.5, 0.5, 1.0)),
-            t_locked + 2.0,
-        );
-        assert_eq!(esc2.action_type, ActionType::KeyPress);
+        // A new touch arms Esc again.
+        eng.update(Some(&two_finger_gap(0.02)), t + 1.0);
+        let esc2 = eng.update(Some(&two_finger_gap(0.12)), t + 1.1);
         assert_eq!(esc2.key_name, Some(KeyName::Esc));
+    }
 
-        eng.update(Some(&make_fingers(4, true, 0.5, 0.5, 1.0)), t_locked + 2.1);
-        assert!(is_bunched_pose(
-            &make_bunch(0.5, 0.5, 0.12, 1.0),
-            eng.config.bunch_ratio
-        ));
-        for dt in [2.2, 2.4, 2.6, 3.2] {
-            let b = eng.update(Some(&make_bunch(0.5, 0.5, 0.12, 1.0)), t_locked + dt);
-            assert_ne!(b.key_name, Some(KeyName::Esc));
-            assert_eq!(b.action_type, ActionType::None);
+    #[test]
+    fn test_navigate_esc_needs_spread_within_window_and_two_finger_pose() {
+        let mut eng = ModesGestureEngine::new(default_config());
+        let t = lock_mode(&mut eng, 3, 0.0) + 0.1;
+
+        // Spread after the window ends: no Esc.
+        eng.update(Some(&two_finger_gap(0.02)), t);
+        eng.update(Some(&two_finger_gap(0.06)), t + 1.0);
+        let late = eng.update(Some(&two_finger_gap(0.12)), t + 1.6);
+        assert_eq!(late.action_type, ActionType::None);
+
+        // Open palm with index and middle together, then spread: no Esc.
+        for (k, gap) in [0.02, 0.06, 0.12, 0.12].into_iter().enumerate() {
+            let mut palm = make_open_palm(0.5, 0.5, 1.0);
+            palm[8].x = 0.46 - gap / 2.0;
+            palm[12].x = 0.46 + gap / 2.0;
+            let a = eng.update(Some(&palm), t + 2.0 + 0.1 * k as f64);
+            assert_ne!(a.key_name, Some(KeyName::Esc));
+        }
+
+        // V sign that never touched: no Esc.
+        for k in 0..5 {
+            let a = eng.update(Some(&two_finger_gap(0.12)), t + 3.0 + 0.1 * k as f64);
+            assert_eq!(a.action_type, ActionType::None);
         }
     }
 
     #[test]
-    fn test_navigate_esc_pinch_turning_into_bunch_within_hold_never_fires_esc() {
+    fn test_navigate_thumb_pinch_drag_uses_horizontal_part_only() {
+        let cfg = AppConfig {
+            smoothing_alpha: 1.0,
+            flip_horizontal: true,
+            ..default_config()
+        };
+        let mut eng = ModesGestureEngine::new(cfg);
+        let mut t = lock_mode(&mut eng, 3, 0.0) + 0.1;
+
+        // Thumb-index pinch arms the clutch, like ARROWS.
+        let pinch = |x: f64, y: f64| make_pinch_hand(0.20, 0.80, true, x, y, 1.0);
+        eng.update(Some(&pinch(0.5, 0.5)), t);
+        let armed = eng.update(Some(&pinch(0.5, 0.5)), t + 1.1);
+        assert!(armed.status_text.contains("ARMED"), "{}", armed.status_text);
+
+        // Mostly vertical but 0.12 to the left still counts as Back.
+        let drag = eng.update(Some(&pinch(0.38, 0.65)), t + 1.2);
+        assert!(drag.status_text.contains("BACK"), "{}", drag.status_text);
+        let open = make_pinch_hand(0.80, 0.80, true, 0.38, 0.65, 1.0);
+        eng.update(Some(&open), t + 1.3);
+        let back = eng.update(Some(&open), t + 1.4);
+        assert_eq!(back.action_type, ActionType::SwipeBack);
+
+        t += 2.0;
+        eng.update(Some(&pinch(0.5, 0.5)), t);
+        eng.update(Some(&pinch(0.5, 0.5)), t + 1.1);
+        eng.update(Some(&pinch(0.62, 0.40)), t + 1.2);
+        let open = make_pinch_hand(0.80, 0.80, true, 0.62, 0.40, 1.0);
+        eng.update(Some(&open), t + 1.3);
+        let fwd = eng.update(Some(&open), t + 1.4);
+        assert_eq!(fwd.action_type, ActionType::SwipeForward);
+    }
+
+    #[test]
+    fn test_navigate_thumb_pinch_turning_into_bunch_never_fires_esc() {
         let mut eng = ModesGestureEngine::new(default_config());
         let t_locked = lock_mode(&mut eng, 3, 0.0);
 
@@ -1835,6 +1917,129 @@ mod tests {
         assert_ne!(u1.key_name, Some(KeyName::Esc));
         assert_eq!(u2.action_type, ActionType::None);
         assert_ne!(u2.key_name, Some(KeyName::Esc));
+    }
+
+    #[test]
+    fn test_short_fist_misread_does_not_reset_exit_or_sleep_hold() {
+        let open = make_fingers(3, true, 0.5, 0.5, 1.0);
+        let fist = make_fist(0.5, 0.5, 1.0);
+
+        // Locked mode: fist 0.0-0.1, misread for 0.1 s, fist again: exits at 0.3 s.
+        let mut eng = ModesGestureEngine::new(default_config());
+        let t = lock_mode(&mut eng, 1, 0.0) + 0.1;
+        eng.update(Some(&fist), t);
+        eng.update(Some(&fist), t + 0.1);
+        let misread = eng.update(Some(&open), t + 0.2);
+        assert_eq!(misread.active_mode, Some(LockedMode::Scroll));
+        assert!(
+            misread.status_text.contains("EXIT"),
+            "{}",
+            misread.status_text
+        );
+        let exited = eng.update(Some(&fist), t + 0.3);
+        assert_eq!(exited.active_mode, None);
+        assert_eq!(exited.phase, GesturePhase::Idle);
+
+        // Keeping the fist after the exit stays latched through a misread: no sleep.
+        let mut ts = t + 0.3;
+        for k in 1..=20 {
+            ts = t + 0.3 + 0.1 * k as f64;
+            let pose = if k % 4 == 0 { &open } else { &fist };
+            let a = eng.update(Some(pose), ts);
+            assert_ne!(a.phase, GesturePhase::Sleeping, "slept at {ts}");
+        }
+
+        // Unlocked: open hand for longer than the grace, then fist with misreads sleeps in 1 s.
+        eng.update(Some(&open), ts + 0.3);
+        let t2 = ts + 0.6;
+        let mut slept_at = None;
+        for k in 0..=12 {
+            let tk = t2 + 0.1 * k as f64;
+            let pose = if k % 3 == 2 { &open } else { &fist };
+            if eng.update(Some(pose), tk).phase == GesturePhase::Sleeping {
+                slept_at = Some(tk - t2);
+                break;
+            }
+        }
+        let slept_at = slept_at.expect("fist with short misreads must sleep");
+        assert!((1.0..=1.15).contains(&slept_at), "slept after {slept_at}");
+    }
+
+    #[test]
+    fn test_fist_grace_frame_never_completes_hold_or_scrolls() {
+        let cfg = AppConfig {
+            smoothing_alpha: 1.0,
+            ..default_config()
+        };
+        let fist = make_fist(0.5, 0.5, 1.0);
+        let mut eng = ModesGestureEngine::new(cfg);
+        let t = lock_mode(&mut eng, 1, 0.0) + 0.1;
+        eng.update(Some(&fist), t);
+        eng.update(Some(&fist), t + 0.25);
+
+        // Misread frames that look like an index pinch then a pull, inside the grace,
+        // past the 0.3 s exit time: no exit, no scroll.
+        for (k, idx_ratio) in [(1, 0.20), (2, 0.65)] {
+            let pinch = make_pinch_hand(idx_ratio, 0.80, false, 0.5, 0.5, 1.0);
+            let a = eng.update(Some(&pinch), t + 0.25 + 0.05 * k as f64);
+            assert_eq!(a.action_type, ActionType::None);
+            assert_eq!(a.active_mode, Some(LockedMode::Scroll));
+            assert!(a.status_text.contains("EXIT"), "{}", a.status_text);
+        }
+        let exited = eng.update(Some(&fist), t + 0.4);
+        assert_eq!(exited.active_mode, None);
+
+        // Unlocked sleep hold: a misread at the 1 s mark does not sleep; the next fist does.
+        let open = make_fingers(3, true, 0.5, 0.5, 1.0);
+        let t2 = t + 1.0;
+        eng.update(Some(&open), t2);
+        eng.update(Some(&fist), t2 + 0.5);
+        eng.update(Some(&fist), t2 + 1.4);
+        let misread = eng.update(Some(&open), t2 + 1.55);
+        assert_ne!(misread.phase, GesturePhase::Sleeping);
+        let slept = eng.update(Some(&fist), t2 + 1.6);
+        assert_eq!(slept.phase, GesturePhase::Sleeping);
+    }
+
+    #[test]
+    fn test_navigate_esc_cancelled_by_leaving_two_finger_pose() {
+        let mut eng = ModesGestureEngine::new(default_config());
+        let t = lock_mode(&mut eng, 3, 0.0) + 0.1;
+        eng.update(Some(&two_finger_gap(0.02)), t);
+        let left = eng.update(Some(&make_open_palm(0.5, 0.5, 1.0)), t + 0.2);
+        assert!(left.status_text.contains("WAIT"), "{}", left.status_text);
+        let v = eng.update(Some(&two_finger_gap(0.12)), t + 0.4);
+        assert_eq!(v.action_type, ActionType::None);
+
+        // Re-touch refreshes the window: touch, touch 1.0 s later, spread 1.0 s after that.
+        eng.update(Some(&two_finger_gap(0.02)), t + 1.0);
+        eng.update(Some(&two_finger_gap(0.02)), t + 2.0);
+        let esc = eng.update(Some(&two_finger_gap(0.12)), t + 3.0);
+        assert_eq!(esc.key_name, Some(KeyName::Esc));
+
+        // Exact window boundary still fires.
+        eng.update(Some(&two_finger_gap(0.02)), t + 4.1);
+        let edge = eng.update(Some(&two_finger_gap(0.12)), t + 5.6);
+        assert_eq!(edge.key_name, Some(KeyName::Esc));
+    }
+
+    #[test]
+    fn test_navigate_middle_finger_pinch_drag() {
+        let cfg = AppConfig {
+            smoothing_alpha: 1.0,
+            flip_horizontal: true,
+            ..default_config()
+        };
+        let mut eng = ModesGestureEngine::new(cfg);
+        let t = lock_mode(&mut eng, 3, 0.0) + 0.1;
+        let pinch = |x: f64| make_pinch_hand(0.80, 0.20, true, x, 0.5, 1.0);
+        eng.update(Some(&pinch(0.5)), t);
+        eng.update(Some(&pinch(0.5)), t + 1.1);
+        eng.update(Some(&pinch(0.62)), t + 1.2);
+        let open = make_pinch_hand(0.80, 0.80, true, 0.62, 0.5, 1.0);
+        eng.update(Some(&open), t + 1.3);
+        let fwd = eng.update(Some(&open), t + 1.4);
+        assert_eq!(fwd.action_type, ActionType::SwipeForward);
     }
 
     #[test]

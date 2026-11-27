@@ -269,9 +269,18 @@ mod tests {
         let cfg = default_config();
         assert_eq!(detect_pinch_pair(0.25, 0.75, &cfg), Some(PinchPair::Index));
         assert_eq!(detect_pinch_pair(0.75, 0.25, &cfg), Some(PinchPair::Middle));
-        assert_eq!(detect_pinch_pair(0.20, 0.42, &cfg), Some(PinchPair::Ambiguous));
-        assert_eq!(detect_pinch_pair(0.42, 0.20, &cfg), Some(PinchPair::Ambiguous));
-        assert_eq!(detect_pinch_pair(0.20, 0.25, &cfg), Some(PinchPair::Ambiguous));
+        assert_eq!(
+            detect_pinch_pair(0.20, 0.42, &cfg),
+            Some(PinchPair::Ambiguous)
+        );
+        assert_eq!(
+            detect_pinch_pair(0.42, 0.20, &cfg),
+            Some(PinchPair::Ambiguous)
+        );
+        assert_eq!(
+            detect_pinch_pair(0.20, 0.25, &cfg),
+            Some(PinchPair::Ambiguous)
+        );
         assert_eq!(detect_pinch_pair(0.40, 0.70, &cfg), None);
 
         let tricky = make_one_finger_middle_on_thumb(0.5, 0.5, 1.0);

@@ -41,7 +41,25 @@ gesture-scroll [--config <path>] [--models-dir <path>] [--verbose] [--image <pat
 - `--image <path>` runs tracking on one image and prints the landmarks as JSON.
   A folder path runs every image in name order as one video and prints one JSON line per image.
 
-The gestures and `config.json` keys are the same as in the main [README](../README.md).
+The gestures and `config.json` keys are the same as in the main [README](../README.md),
+except for the differences below.
+
+## Differences from the Python build
+
+- **Landmark smoothing.** A One Euro filter smooths the 21 landmarks before gesture logic
+  and drawing. Keys: `landmark_min_cutoff` (default `0.5`, lower is smoother) and
+  `landmark_beta` (default `10.0`, higher follows fast moves with less lag).
+- **NAVIGATE grip.** NAVIGATE uses the same grip as ARROWS: thumb on the index or middle
+  fingertip, or all five fingertips together. Hold, drag, and release. Only the horizontal
+  part of the drag counts: left is Back, right is Forward.
+- **NAVIGATE Esc.** Hold up index and middle fingers with the tips touching, then spread
+  them into a V. Esc is pressed once per touch. Ring and pinky must stay folded.
+  Keys: `esc_touch_ratio` (`0.30`), `esc_spread_ratio` (`0.55`), `esc_window_s` (`1.5`).
+  The Python key `esc_hold_s` is ignored.
+- **Fist misreads.** In a dark room the model sometimes reads a fist as 1-4 fingers for a
+  frame or two. While a fist hold (exit or sleep) is running, a non-fist frame is ignored
+  if a fist was seen at most `fist_grace_s` ago (default `0.2`). Only a real fist frame
+  completes the hold.
 
 ## Package
 

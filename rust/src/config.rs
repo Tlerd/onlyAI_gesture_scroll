@@ -24,6 +24,7 @@ pub struct AppConfig {
     pub gesture_mode: String,
     pub mode_select_hold_s: f64,
     pub mode_exit_hold_s: f64,
+    pub fist_grace_s: f64,
     pub mode_timeout_s: f64,
     pub arrow_threshold: f64,
     pub wake_hold_s: f64,
@@ -32,7 +33,11 @@ pub struct AppConfig {
     pub sleep_fps: i32,
     pub bunch_ratio: f64,
     pub clutch_hold_s: f64,
-    pub esc_hold_s: f64,
+    pub esc_touch_ratio: f64,
+    pub esc_spread_ratio: f64,
+    pub esc_window_s: f64,
+    pub landmark_min_cutoff: f64,
+    pub landmark_beta: f64,
     pub pinch_close_ratio: f64,
     pub pinch_open_ratio: f64,
     pub pinch_ambiguity_margin: f64,
@@ -64,6 +69,7 @@ impl Default for AppConfig {
             gesture_mode: "modes".to_string(),
             mode_select_hold_s: 1.0,
             mode_exit_hold_s: 0.3,
+            fist_grace_s: 0.2,
             mode_timeout_s: 0.0,
             arrow_threshold: 0.08,
             wake_hold_s: 1.0,
@@ -72,7 +78,11 @@ impl Default for AppConfig {
             sleep_fps: 10,
             bunch_ratio: 0.25,
             clutch_hold_s: 1.0,
-            esc_hold_s: 0.3,
+            esc_touch_ratio: 0.30,
+            esc_spread_ratio: 0.55,
+            esc_window_s: 1.5,
+            landmark_min_cutoff: 0.5,
+            landmark_beta: 10.0,
             pinch_close_ratio: 0.35,
             pinch_open_ratio: 0.45,
             pinch_ambiguity_margin: 0.15,
@@ -109,7 +119,10 @@ pub fn validate_config(cfg: &AppConfig) -> Result<AppConfig, String> {
     require_gt(cfg.sensitivity, 0.0, "sensitivity")?;
     require_ge(cfg.deadzone, 0.0, "deadzone")?;
     if cfg.camera_index < 0 {
-        return Err(format!("camera_index must be >= 0, got {}", cfg.camera_index));
+        return Err(format!(
+            "camera_index must be >= 0, got {}",
+            cfg.camera_index
+        ));
     }
     if cfg.fps <= 0 {
         return Err(format!("fps must be > 0, got {}", cfg.fps));
@@ -136,7 +149,11 @@ pub fn validate_config(cfg: &AppConfig) -> Result<AppConfig, String> {
             cfg.pose_debounce_frames
         ));
     }
-    require_gt(cfg.palm_stability_threshold, 0.0, "palm_stability_threshold")?;
+    require_gt(
+        cfg.palm_stability_threshold,
+        0.0,
+        "palm_stability_threshold",
+    )?;
     if !matches!(cfg.gesture_mode.as_str(), "modes" | "pinch" | "classic") {
         return Err(format!(
             "gesture_mode must be 'modes', 'pinch', or 'classic', got {:?}",
@@ -148,6 +165,7 @@ pub fn validate_config(cfg: &AppConfig) -> Result<AppConfig, String> {
     require_ge(cfg.mode_timeout_s, 0.0, "mode_timeout_s (0 = never)")?;
     require_gt(cfg.arrow_threshold, 0.0, "arrow_threshold")?;
     require_gt(cfg.wake_hold_s, 0.0, "wake_hold_s")?;
+    require_ge(cfg.fist_grace_s, 0.0, "fist_grace_s")?;
     require_ge(cfg.sleep_after_idle_s, 0.0, "sleep_after_idle_s")?;
     require_gt(cfg.sleep_fist_hold_s, 0.0, "sleep_fist_hold_s")?;
     if cfg.sleep_fps <= 0 {
@@ -155,7 +173,16 @@ pub fn validate_config(cfg: &AppConfig) -> Result<AppConfig, String> {
     }
     require_gt(cfg.bunch_ratio, 0.0, "bunch_ratio")?;
     require_gt(cfg.clutch_hold_s, 0.0, "clutch_hold_s")?;
-    require_gt(cfg.esc_hold_s, 0.0, "esc_hold_s")?;
+    require_gt(cfg.esc_touch_ratio, 0.0, "esc_touch_ratio")?;
+    if !cfg.esc_spread_ratio.is_finite() || cfg.esc_spread_ratio <= cfg.esc_touch_ratio {
+        return Err(format!(
+            "esc_spread_ratio must be > esc_touch_ratio ({}), got {}",
+            cfg.esc_touch_ratio, cfg.esc_spread_ratio
+        ));
+    }
+    require_gt(cfg.esc_window_s, 0.0, "esc_window_s")?;
+    require_gt(cfg.landmark_min_cutoff, 0.0, "landmark_min_cutoff")?;
+    require_ge(cfg.landmark_beta, 0.0, "landmark_beta")?;
     require_gt(cfg.pinch_close_ratio, 0.0, "pinch_close_ratio")?;
     if !cfg.pinch_open_ratio.is_finite() || cfg.pinch_open_ratio <= cfg.pinch_close_ratio {
         return Err(format!(
@@ -255,8 +282,11 @@ mod tests {
     fn test_load_partial_json_merges_defaults() {
         let tmp = TempDir::new("partial");
         let cfg_path = tmp.path.join("config.json");
-        fs::write(&cfg_path, r#"{"sensitivity": 25.0, "invert_scroll": true, "sleep_after_idle_s": 10}"#)
-            .unwrap();
+        fs::write(
+            &cfg_path,
+            r#"{"sensitivity": 25.0, "invert_scroll": true, "sleep_after_idle_s": 10}"#,
+        )
+        .unwrap();
 
         let cfg = load_config(&cfg_path).unwrap();
         let expected_default = default_config();
@@ -266,7 +296,10 @@ mod tests {
         assert!(approx_eq(cfg.sleep_after_idle_s, 10.0));
         assert!(approx_eq(cfg.deadzone, expected_default.deadzone));
         assert_eq!(cfg.fps, expected_default.fps);
-        assert!(approx_eq(cfg.smoothing_alpha, expected_default.smoothing_alpha));
+        assert!(approx_eq(
+            cfg.smoothing_alpha,
+            expected_default.smoothing_alpha
+        ));
     }
 
     #[test]
@@ -325,7 +358,9 @@ mod tests {
         assert_eq!(cfg.sleep_fps, 10);
         assert!(approx_eq(cfg.bunch_ratio, 0.25));
         assert!(approx_eq(cfg.clutch_hold_s, 1.0));
-        assert!(approx_eq(cfg.esc_hold_s, 0.3));
+        assert!(approx_eq(cfg.esc_touch_ratio, 0.30));
+        assert!(approx_eq(cfg.esc_spread_ratio, 0.55));
+        assert!(approx_eq(cfg.landmark_min_cutoff, 0.5));
     }
 
     #[test]
@@ -427,10 +462,14 @@ mod tests {
         push_case!(bunch_ratio = -0.1);
         push_case!(clutch_hold_s = 0.0);
         push_case!(clutch_hold_s = -0.1);
-        push_case!(esc_hold_s = 0.0);
-        push_case!(esc_hold_s = -0.1);
+        push_case!(esc_touch_ratio = 0.0);
+        push_case!(esc_spread_ratio = 0.2);
+        push_case!(esc_window_s = 0.0);
+        push_case!(landmark_min_cutoff = 0.0);
+        push_case!(landmark_beta = -1.0);
+        push_case!(fist_grace_s = -0.1);
 
-        assert_eq!(cases.len(), 20);
+        assert_eq!(cases.len(), 24);
         for cfg in cases {
             assert!(validate_config(&cfg).is_err(), "expected invalid: {cfg:?}");
         }
@@ -459,7 +498,7 @@ mod tests {
         assert_eq!(cfg1.sleep_fps, 10);
         assert!(approx_eq(cfg1.bunch_ratio, 0.25));
         assert!(approx_eq(cfg1.clutch_hold_s, 1.0));
-        assert!(approx_eq(cfg1.esc_hold_s, 0.3));
+        assert!(approx_eq(cfg1.esc_window_s, 1.5));
 
         let old_pinch = tmp.path.join("old_pinch.json");
         fs::write(
