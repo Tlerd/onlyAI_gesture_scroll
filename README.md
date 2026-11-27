@@ -73,7 +73,7 @@ Thời gian giữ trong bảng là giá trị trong `config.json` đi kèm.
 
 | Đánh thức | Ngủ, thoát chế độ |
 |:---:|:---:|
-| <img src="docs/gestures/wake-thumbs-up.png" width="140" alt="Giơ ngón cái"> | <img src="docs/gestures/fist.png" width="140" alt="Nắm tay"> |
+| <img src="docs/gestures/wake-thumbs-up.png" width="140" alt="Giơ ngón cái"> | <img src="docs/gestures/fist-exit-sleep.png" width="140" alt="Nắm tay"> |
 | Giơ ngón cái, giữ 1 giây | Nắm tay |
 
 | Cử chỉ | Kết quả |

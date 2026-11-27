@@ -185,12 +185,17 @@ function foldedThumb(hand, onto = 'middle', seg = 1) {
 const POSES = {
   'wake-thumbs-up': (hand, scene) => {
     for (const n of ['index', 'middle', 'ring', 'pinky']) curl(hand, n, FIST);
-    hand.thumb.joints[0].position.set(-0.4, 0.72, 0.12);
-    thumbPose(hand, [Math.PI / 2, 0.0], [0.0, 0.0]);
-    hand.root.rotation.z = -Math.PI / 2;
-    hand.root.position.set(-0.6, 0.55, 0);
+    // Thicker, shorter thumb with a slight bend at the tip.
+    const t0 = hand.thumb.joints[0];
+    t0.position.set(-0.38, 0.7, 0.14);
+    t0.scale.set(1.3, 0.8, 1.3);
+    thumbPose(hand, [1.25, 0.0], [-0.12, -0.18]);
+    // Wrist goes down-left, thumb stands straight up, small turn for depth.
+    hand.root.rotation.set(0, -0.45, -1.25);
+    hand.root.position.set(-0.2, 0.15, 0);
+    hand.root.scale.setScalar(1.3);
   },
-  'fist': (hand) => {
+  'fist-exit-sleep': (hand) => {
     for (const n of ['index', 'middle', 'ring', 'pinky']) curl(hand, n, FIST);
     foldedThumb(hand, 'middle', 1);
   },
