@@ -12,63 +12,24 @@ Bạn không cần chạm vào chuột hoặc bàn phím.
 - Chọn chế độ bằng số ngón tay: 1 ngón là cuộn, 2 ngón là phím mũi tên, 3 ngón là điều hướng.
 - Mỗi thao tác bắt đầu bằng một tư thế kích hoạt rõ ràng. Tay để yên không gây ra lệnh nào.
 - Cuộn liên tục, tốc độ tăng theo độ mở của hai ngón.
+- Điểm tay được lọc chống rung, nên khung xương tay ít giật.
 - Cửa sổ xem trước nhỏ luôn nằm trên cùng, hiển thị trạng thái hiện tại.
 
 ## Tải về và chạy ngay (không cần cài đặt)
 
-1. Tải `gesture-scroll-windows-x64.zip` từ trang [Releases](https://github.com/Tlerd/onlyAI_gesture_scroll/releases/latest).
+1. Tải `gesture-scroll-rust-windows-x64.zip` (khoảng 16 MB) từ trang [Releases](https://github.com/Tlerd/onlyAI_gesture_scroll/releases/latest).
 2. Giải nén toàn bộ file zip vào một thư mục.
 3. Mở thư mục `gesture-scroll` và nháy đúp vào `gesture-scroll.exe`.
 
 Nếu Windows hiện "Windows protected your PC", bấm **More info** rồi **Run anyway**.
 Cảnh báo này xuất hiện vì file exe chưa được ký số.
 
-Bản tải về đã có sẵn mô hình MediaPipe, nên chạy được cả khi không có mạng.
-Để đổi cấu hình, sửa `config.json` nằm cạnh `gesture-scroll.exe`.
+- Bản tải về đã có sẵn mô hình nhận diện tay, nên chạy được cả khi không có mạng.
+- Bản này không cần Python. Khi chạy, ứng dụng dùng khoảng 80 MB RAM.
+- Để đổi cấu hình, sửa `config.json` nằm cạnh `gesture-scroll.exe`, rồi mở lại ứng dụng.
+- Để thoát ứng dụng, chọn cửa sổ xem trước rồi nhấn `q` hoặc `Esc`. Bạn cũng có thể bấm nút đóng cửa sổ.
 
-Phần còn lại của tài liệu dành cho người muốn chạy từ mã nguồn.
-
-## Yêu cầu
-
-- Windows 10 hoặc Windows 11.
-- Webcam (webcam laptop là đủ).
-- [`uv`](https://docs.astral.sh/uv/) để cài Python và các gói. `uv` tự tải Python 3.12, nên máy không cần cài Python sẵn.
-- Kết nối mạng ở lần chạy đầu tiên. Ứng dụng tải mô hình MediaPipe (`hand_landmarker.task`, khoảng 7.8 MB).
-
-## Cài đặt
-
-1. Cài `uv` nếu máy chưa có:
-
-```powershell
-winget install --id=astral-sh.uv -e
-```
-
-2. Tải mã nguồn về máy:
-
-```powershell
-git clone https://github.com/Tlerd/onlyAI_gesture_scroll.git
-```
-
-```powershell
-cd onlyAI_gesture_scroll
-```
-
-3. Cài môi trường Python 3.12 và các gói phụ thuộc:
-
-```powershell
-uv sync
-```
-
-## Chạy ứng dụng
-
-```powershell
-uv run python -m gesture_scroll
-```
-
-- Một cửa sổ xem trước nhỏ mở ra, kèm hình webcam và thanh trạng thái.
-- Nhấn `q` hoặc `Esc` khi cửa sổ xem trước đang được chọn để thoát. Bạn cũng có thể bấm nút đóng cửa sổ.
-- Để dùng tệp cấu hình khác, thêm `--config path\to\config.json`.
-- Để xem log của MediaPipe khi gỡ lỗi, thêm `--verbose`.
+Yêu cầu: Windows 10 hoặc 11 (64-bit) và một webcam. Webcam laptop là đủ.
 
 ## Hướng dẫn nhanh
 
@@ -116,6 +77,9 @@ Sau khi chọn, chế độ bị khóa.
 Đổi dáng tay hoặc đưa tay ra khỏi camera không làm đổi chế độ.
 Chỉ nắm tay mới thoát chế độ.
 
+Trong phòng tối, camera đôi khi đọc nhầm nắm tay thành vài ngón duỗi trong một khoảnh khắc.
+Ứng dụng bỏ qua các lần đọc nhầm ngắn hơn 0.2 giây, nên bạn chỉ cần giữ nắm tay.
+
 ### Chế độ 1: `SCROLL` (cuộn trang)
 
 | Cuộn xuống | Cuộn lên |
@@ -131,6 +95,9 @@ Chỉ nắm tay mới thoát chế độ.
 | Chụm lại cặp ngón đang dùng | Dừng cuộn, giữ nguyên hướng. Mở ra để cuộn tiếp |
 | Đang cuộn, chụm cặp ngón còn lại | Đổi hướng cuộn |
 
+Khi hai ngón chụm và đứng yên, thanh trạng thái hiện `SCROLLING ... 0.0 (LOCKED)`.
+Đây là trạng thái bình thường: tốc độ cuộn bằng 0 cho tới khi bạn tách ngón ra.
+
 Nếu cả năm đầu ngón chụm sát nhau, ứng dụng hiện `AMBIGUOUS` và chờ.
 Ứng dụng chỉ chọn hướng khi một cặp ngón tách rõ khỏi cặp kia.
 
@@ -143,7 +110,7 @@ Thao tác theo kiểu "chụm, kéo, thả":
 1. Co các ngón và chạm đầu ngón cái vào đầu ngón trỏ hoặc ngón giữa. Chụm cả năm đầu ngón cũng được.
 2. Giữ yên 0.5 giây. Thanh trạng thái hiện `ARMED`.
 3. Giữ tư thế đó và kéo tay sang trái, phải, lên hoặc xuống. Thanh trạng thái hiện hướng, ví dụ `ARMED -> RIGHT`.
-4. Mở ngón cái ra. Ứng dụng bấm phím mũi tên theo hướng đó đúng 1 lần.
+4. Nhấc ngón cái ra hoặc mở tay. Ứng dụng bấm phím mũi tên theo hướng đó đúng 1 lần.
 
 Nếu kéo chưa đủ xa, thanh trạng thái hiện `CANCEL` và ứng dụng không bấm phím.
 Muốn bấm lần nữa, lặp lại từ bước 1.
@@ -152,16 +119,24 @@ Muốn bấm lần nữa, lặp lại từ bước 1.
 
 | Back, Forward | `Esc` |
 |:---:|:---:|
-| <img src="docs/gestures/navigate-bunch-drag.png" width="140" alt="Chụm 5 đầu ngón rồi kéo trái hoặc phải"> | <img src="docs/gestures/esc-pinch-hold.png" width="140" alt="Chụm ngón cái với ngón trỏ và giữ"> |
-| Chụm 5 ngón, kéo trái hoặc phải, rồi mở tay | Chụm cái và trỏ, giữ 0.3 giây |
+| <img src="docs/gestures/navigate-clutch-drag.png" width="140" alt="Chạm ngón cái vào ngón giữa rồi kéo trái hoặc phải"> | <img src="docs/gestures/esc-touch-spread.png" width="140" alt="Chạm đầu ngón trỏ với ngón giữa rồi tách thành chữ V"> |
+| Chụm như `ARROWS`, kéo trái hoặc phải, rồi thả | Chạm đầu ngón trỏ với ngón giữa, rồi tách thành chữ V |
 
-| Cử chỉ | Kết quả |
-|---|---|
-| Chụm cả năm đầu ngón, giữ 0.5 giây, kéo sang trái, rồi mở tay | Back (`Alt+Left`) |
-| Chụm cả năm đầu ngón, giữ 0.5 giây, kéo sang phải, rồi mở tay | Forward (`Alt+Right`) |
-| Chụm ngón cái với ngón trỏ, giữ yên 0.3 giây | `Esc`, một lần cho mỗi lần chụm |
+Back và Forward dùng cùng cách chụm với chế độ `ARROWS`:
 
-Kéo lên, kéo xuống hoặc kéo chưa đủ xa sẽ hủy thao tác.
+1. Chạm đầu ngón cái vào đầu ngón trỏ hoặc ngón giữa, hoặc chụm cả năm đầu ngón.
+2. Giữ yên 0.5 giây. Thanh trạng thái hiện `ARMED`.
+3. Kéo tay sang trái hoặc sang phải. Ứng dụng chỉ tính phần kéo ngang, nên kéo hơi chéo vẫn được.
+4. Nhấc ngón cái ra hoặc mở tay. Kéo trái là Back (`Alt+Left`), kéo phải là Forward (`Alt+Right`).
+
+Bấm `Esc`:
+
+1. Giơ ngón trỏ và ngón giữa, gập ngón áp út và ngón út.
+2. Chạm hai đầu ngón trỏ và ngón giữa vào nhau. Thanh trạng thái hiện `ESC: SPREAD`.
+3. Tách hai ngón thành chữ V trong vòng 1.5 giây. Ứng dụng bấm `Esc` đúng 1 lần.
+
+Muốn bấm `Esc` lần nữa, chạm hai đầu ngón lại rồi tách ra.
+Nếu bạn bỏ tư thế hai ngón trước khi tách, ứng dụng hủy lần bấm đó.
 
 ## Thanh trạng thái
 
@@ -170,15 +145,17 @@ Kéo lên, kéo xuống hoặc kéo chưa đủ xa sẽ hủy thao tác.
 | `SLEEP \| Thumbs up 1s` | Ứng dụng đang ngủ. Giơ ngón cái để đánh thức |
 | `SLEEP \| WAKE 60%` | Đang đếm thời gian giữ ngón cái |
 | `AWAKE \| SELECT` | Đang chờ bạn chọn chế độ |
+| `AWAKE \| SLEEP 60%` | Đang nắm tay để cho ứng dụng ngủ |
 | `SELECT: 2 fingers 60%` | Đang đếm thời gian giữ số ngón |
 | `SCROLL \| ...`, `ARROWS \| ...`, `NAVIGATE \| ...` | Chế độ đang khóa và bước hiện tại |
 | `HOLD 60%` | Đang đếm thời gian giữ tư thế chụm |
-| `ARMED -> LEFT` | Đã sẵn sàng. Mở tay để bấm phím theo hướng hiển thị |
+| `ARMED -> LEFT` | Đã sẵn sàng. Thả tay để bấm phím theo hướng hiển thị |
+| `ESC: SPREAD` | Hai đầu ngón đang chạm. Tách thành chữ V để bấm `Esc` |
 | `EXIT 60%` | Đang nắm tay để thoát chế độ |
 
 ## Cấu hình
 
-Chỉnh tệp `config.json` ở thư mục gốc, rồi khởi động lại ứng dụng.
+Chỉnh tệp `config.json` cạnh `gesture-scroll.exe`, rồi khởi động lại ứng dụng.
 Tệp thiếu khóa nào thì ứng dụng dùng giá trị mặc định cho khóa đó.
 
 ### Các khóa thường chỉnh
@@ -193,6 +170,8 @@ Tệp thiếu khóa nào thì ứng dụng dùng giá trị mặc định cho kh
 | `pinch_sensitivity` | `12.0` | Độ nhạy cuộn |
 | `pinch_max_speed` | `12.0` | Tốc độ cuộn tối đa (nấc cuộn mỗi giây) |
 | `invert_scroll` | `false` | Đặt `true` để đảo chiều cuộn |
+| `landmark_min_cutoff` | `0.5` | Mức chống rung điểm tay. Giảm xuống để mượt hơn |
+| `landmark_beta` | `10.0` | Độ bám khi tay di chuyển nhanh. Tăng lên nếu thấy trễ |
 | `camera_index` | `0` | Số thứ tự webcam. Đổi sang `1` nếu máy có nhiều camera |
 | `fps` | `30` | Số khung hình mỗi giây khi thức. Giảm xuống `15` để tiết kiệm pin |
 
@@ -200,80 +179,98 @@ Tệp thiếu khóa nào thì ứng dụng dùng giá trị mặc định cho kh
 
 | Khóa | Giá trị | Ý nghĩa |
 |---|---|---|
-| `gesture_mode` | `"modes"` | Bộ cử chỉ: `"modes"`, `"pinch"` hoặc `"classic"` |
 | `mode_exit_hold_s` | `0.3` | Thời gian nắm tay để thoát chế độ (giây) |
+| `fist_grace_s` | `0.2` | Thời gian bỏ qua khi camera đọc nhầm nắm tay (giây) |
 | `mode_timeout_s` | `0.0` | `0`: mất tay bao lâu cũng giữ chế độ. Số lớn hơn `0`: tự thoát sau số giây đó |
 | `sleep_fist_hold_s` | `1.0` | Thời gian nắm tay để cho ứng dụng ngủ (giây) |
 | `sleep_fps` | `10` | Số khung hình mỗi giây khi ngủ |
 | `bunch_ratio` | `0.25` | Ngưỡng nhận tư thế chụm năm ngón. Tăng lên nếu ứng dụng khó nhận |
-| `esc_hold_s` | `0.3` | Thời gian giữ chụm để bấm `Esc` (giây) |
+| `esc_touch_ratio` | `0.30` | Ngưỡng nhận hai đầu ngón trỏ và giữa đang chạm. Tăng lên nếu khó nhận |
+| `esc_spread_ratio` | `0.55` | Ngưỡng nhận hai ngón đã tách thành chữ V |
+| `esc_window_s` | `1.5` | Thời gian tối đa từ lúc chạm tới lúc tách để bấm `Esc` (giây) |
 | `pinch_close_ratio` | `0.35` | Ngưỡng nhận hai ngón đang chụm. Tăng lên nếu ứng dụng khó nhận |
 | `pinch_open_ratio` | `0.45` | Ngưỡng nhận hai ngón đã mở |
 | `pinch_ambiguity_margin` | `0.15` | Khoảng cách tối thiểu giữa hai cặp ngón để chọn hướng cuộn. Giảm xuống nếu hay gặp `AMBIGUOUS` |
 | `lost_hand_grace_s` | `0.3` | Thời gian mất tay ngắn mà ứng dụng vẫn giữ thao tác (giây) |
 | `step_timeout_s` | `2.0` | Thời gian tối đa từ lúc chụm tới lúc tách ngón khi cuộn (giây) |
 | `pinch_min_hand_size` | `0.03` | Kích thước bàn tay tối thiểu để lọc khung hình lỗi |
-| `smoothing_alpha` | `0.35` | Mức làm mượt chuyển động, trong khoảng `(0, 1]` |
+| `smoothing_alpha` | `0.35` | Mức làm mượt tốc độ cuộn, trong khoảng `(0, 1]` |
 | `flip_horizontal` | `true` | Lật gương hình webcam |
 | `preview_width`, `preview_height` | `320`, `240` | Kích thước cửa sổ xem trước |
 
-Các khóa `sensitivity`, `deadzone`, `palm_hold_seconds`, `swipe_threshold`, `swipe_window_seconds` và `swipe_cooldown_seconds` chỉ dùng cho chế độ `classic`.
-
-## Bộ cử chỉ khác
-
-Đặt `gesture_mode` trong `config.json` để đổi bộ cử chỉ.
-
-- `"pinch"`: chỉ có cuộn, giống chế độ 1. Không có bước ngủ, thức hay chọn chế độ.
-- `"classic"`: bộ cử chỉ đầu tiên.
-  - Giơ chữ V rồi đưa tay lên hoặc xuống để cuộn.
-  - Nắm tay để dừng.
-  - Giữ bàn tay mở 1 giây để bật hoặc tắt.
-  - Vuốt ngang nhanh để Back hoặc Forward.
+Bản Rust chỉ có bộ cử chỉ `"modes"`, nên `gesture_mode` phải là `"modes"`.
+Các khóa `esc_hold_s`, `sensitivity`, `deadzone`, `palm_hold_seconds` và `swipe_*` chỉ dùng cho bản Python cũ.
 
 ## Xử lý sự cố
 
-- **Không tải được `hand_landmarker.task`:** Kiểm tra kết nối mạng rồi chạy lại. Nếu mạng bị chặn, tải tệp từ [Google Storage](https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task) và lưu vào `models/hand_landmarker.task`.
 - **Webcam ra màn hình đen hoặc mở sai camera:** Đổi `camera_index` sang `1` hoặc `2`. Đóng các ứng dụng khác đang dùng webcam.
 - **Giơ ngón cái mà ứng dụng không thức:** Giơ ngón cái thẳng đứng và gập chặt bốn ngón còn lại. Giữ tay trong khung hình và đủ sáng.
-- **Không cuộn hoặc không bấm phím được trong một cửa sổ:** Windows chặn ứng dụng thường gửi phím vào cửa sổ chạy quyền Administrator. Chạy PowerShell với quyền Administrator nếu bạn cần điều khiển các cửa sổ đó.
-- **Nhận diện chập chờn:** Tăng ánh sáng phía trước mặt và giữ cả bàn tay trong khung hình.
+- **Bấm phím nhưng trang không phản ứng:** Ứng dụng gửi phím vào cửa sổ đang được chọn. Bấm vào trình duyệt trước, không bấm vào cửa sổ xem trước.
+- **Back hoặc Forward không đổi trang:** Trang hiện tại phải có lịch sử. Nếu nút ← hoặc → của trình duyệt đang mờ, không có trang để quay lại.
+- **Không cuộn hoặc không bấm phím được trong một cửa sổ:** Windows chặn ứng dụng thường gửi phím vào cửa sổ chạy quyền Administrator. Chạy `gesture-scroll.exe` với quyền Administrator nếu bạn cần điều khiển các cửa sổ đó.
+- **Nhận diện chập chờn hoặc khung xương lệch:** Tăng ánh sáng phía trước mặt và giữ cả bàn tay trong khung hình.
 - **Tốc độ khung hình thấp:** Trong phòng tối, webcam tự giảm còn khoảng 15 khung hình mỗi giây. Tăng ánh sáng để có lại 30.
 
 ## Dành cho nhà phát triển
 
-Cài thêm gói kiểm thử rồi chạy toàn bộ kiểm thử. Kiểm thử không cần webcam:
+Mã nguồn chính là bản Rust trong thư mục `rust/`.
+Xem [rust/README.md](rust/README.md) để biết cách dựng mô hình ONNX, kiểm thử, dựng và đóng gói.
+
+Tóm tắt các lệnh (chạy trong thư mục `rust/`):
+
+```powershell
+cargo test --release
+```
+
+```powershell
+cargo build --release
+```
+
+Đóng gói file zip phát hành (chạy ở thư mục gốc, kết quả nằm trong `build/`):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File rust\build-release.ps1
+```
+
+Cấu trúc mã nguồn trong `rust/src/`:
+
+| Tệp | Vai trò |
+|---|---|
+| `app.rs` | Vòng lặp chính: đọc camera, nhận diện tay, gửi lệnh |
+| `camera.rs` | Đọc webcam trên một luồng riêng |
+| `palm.rs`, `landmark.rs`, `tracker.rs` | Tìm lòng bàn tay, cắt vùng tay, chạy mô hình 21 điểm, theo dõi tay giữa các khung hình |
+| `smoothing.rs` | Bộ lọc One Euro chống rung cho 21 điểm tay |
+| `modes.rs` | Bộ cử chỉ `modes`: ngủ và thức, chọn chế độ, phím mũi tên, điều hướng |
+| `pinch.rs` | Cuộn bằng chụm ngón |
+| `win_input.rs` | Gửi lệnh cuộn và phím bằng Win32 `SendInput` |
+| `preview.rs`, `font.rs` | Cửa sổ xem trước và thanh trạng thái |
+| `config.rs` | Đọc và kiểm tra `config.json` |
+
+### Bản Python cũ
+
+Bản Python đầu tiên nằm trong `src/gesture_scroll/` và vẫn chạy được.
+Bản này có thêm bộ cử chỉ `"pinch"` và `"classic"`.
+Chế độ `NAVIGATE` của bản Python vẫn dùng cách cũ: chụm 5 ngón để Back/Forward, chụm cái và trỏ giữ 0.3 giây để bấm `Esc`.
+
+Cần [`uv`](https://docs.astral.sh/uv/). Chạy ở thư mục gốc:
 
 ```powershell
 uv sync --extra dev
 ```
 
 ```powershell
+uv run python -m gesture_scroll
+```
+
+```powershell
 uv run pytest -q
 ```
 
-Cấu trúc mã nguồn trong `src/gesture_scroll/`:
-
-| Tệp | Vai trò |
-|---|---|
-| `app.py` | Vòng lặp chính: đọc camera, nhận diện tay, gửi lệnh |
-| `camera.py` | Đọc webcam trên một luồng riêng |
-| `tracker.py` | Gọi MediaPipe Hand Landmarker |
-| `modes.py` | Bộ cử chỉ `modes`: ngủ và thức, chọn chế độ, phím mũi tên, điều hướng |
-| `pinch.py` | Bộ cử chỉ cuộn bằng chụm ngón |
-| `gesture.py` | Bộ cử chỉ `classic` |
-| `win_input.py` | Gửi lệnh cuộn và phím bằng Win32 `SendInput` |
-| `preview.py` | Cửa sổ xem trước và thanh trạng thái |
-| `config.py` | Đọc và kiểm tra `config.json` |
-
 Các tệp `PLAN*.md` ghi lại kế hoạch thiết kế của từng phiên bản.
 
-Để đóng gói bản exe và file zip phát hành (kết quả nằm trong `build/`):
+### Ảnh minh họa cử chỉ
 
-```powershell
-powershell -ExecutionPolicy Bypass -File packaging\build.ps1
-```
-
-Ảnh minh họa cử chỉ trong `docs/gestures/` được dựng bằng three.js trong `tools/gesture-renderer/`.
+Ảnh trong `docs/gestures/` được dựng bằng three.js trong `tools/gesture-renderer/`.
 Để dựng lại ảnh sau khi chỉnh tư thế tay:
 
 1. Chạy máy chủ nhỏ ở thư mục gốc:

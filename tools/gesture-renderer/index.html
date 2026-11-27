@@ -250,29 +250,25 @@ const POSES = {
     arrow(scene, [-0.95, 0.9], [-1.5, 0.9]);
     arrow(scene, [0.95, 0.9], [1.5, 0.9]);
   },
-  'navigate-bunch-drag': (hand, scene) => {
-    // Bird-beak: fingers lean forward and converge so all five tips meet.
-    curl(hand, 'index', [1.05, 0.45, 0.2], -0.2);
-    curl(hand, 'middle', [1.05, 0.4, 0.15], -0.02);
-    curl(hand, 'ring', [1.1, 0.45, 0.2], 0.16);
-    curl(hand, 'pinky', [1.2, 0.55, 0.25], 0.4);
-    thumbPose(hand, [0.3, 0.8], [0.2, 0.2]);
-    hand.root.updateMatrixWorld(true);
-    const c = new THREE.Vector3();
-    for (const n of ['index', 'middle', 'ring', 'pinky']) c.add(tipOf(hand, n));
-    thumbTo(hand, c.multiplyScalar(0.25).add(new THREE.Vector3(0, -0.02, 0.06)));
-    hand.root.rotation.y = -1.35;
-    arrow(scene, [-1.0, 0.2], [-1.55, 0.2]);
-    arrow(scene, [1.0, 0.2], [1.55, 0.2]);
+  'navigate-clutch-drag': (hand, scene) => {
+    // Same grip as ARROWS; only left and right count.
+    curl(hand, 'index', [0.8, 1.0, 0.6], 0.05);
+    curl(hand, 'middle', [0.85, 1.0, 0.6]);
+    curl(hand, 'ring', [0.9, 1.05, 0.6]);
+    curl(hand, 'pinky', [0.95, 1.1, 0.6]);
+    thumbPose(hand, [0.5, 0.6], [0.2, 0.2]);
+    thumbTo(hand, tipOf(hand, 'middle'));
+    arrow(scene, [-0.95, 0.9], [-1.55, 0.9]);
+    arrow(scene, [0.95, 0.9], [1.55, 0.9]);
   },
-  'esc-pinch-hold': (hand, scene) => {
-    curl(hand, 'index', [1.0, 0.95, 0.45]);
-    curl(hand, 'middle', STRAIGHT, -0.02);
-    curl(hand, 'ring', STRAIGHT, -0.06);
-    curl(hand, 'pinky', STRAIGHT, -0.12);
-    thumbPose(hand, [0.6, 0.5], [0.2, 0.2]);
-    thumbTo(hand, tipOf(hand, 'index'));
-    clock(scene, [-1.15, 2.1]);
+  'esc-touch-spread': (hand, scene) => {
+    // Index and middle up with the tips touching, then spread into a V.
+    curl(hand, 'index', STRAIGHT, -0.015);
+    curl(hand, 'middle', STRAIGHT, 0.015);
+    for (const n of ['ring', 'pinky']) curl(hand, n, FIST);
+    foldedThumb(hand, 'ring', 1);
+    arrow(scene, [-0.6, 1.95], [-1.25, 1.95]);
+    arrow(scene, [0.5, 1.95], [1.15, 1.95]);
   },
 };
 
@@ -280,7 +276,7 @@ const VIEW_Y = {
   'scroll-down-pinch-index': -0.8,
   'scroll-up-pinch-middle': -0.8,
   'arrows-clutch-drag': -0.45,
-  'esc-pinch-hold': -0.8,
+  'navigate-clutch-drag': -0.45,
 };
 
 function renderPose(name) {
