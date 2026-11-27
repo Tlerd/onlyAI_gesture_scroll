@@ -47,9 +47,30 @@ uv run python -m gesture_scroll --verbose
 
 ## Bảng cử chỉ
 
-### Chế độ mặc định (`pinch`)
+### Chế độ mặc định (`modes`)
 
-Ứng dụng mặc định dùng chế độ `pinch` dựa trên việc chụm một trong hai cặp ngón tay:
+Ứng dụng mặc định dùng chế độ `modes` với lớp ngủ/thức (`SLEEP` / `AWAKE`) bảo vệ bên ngoài, sau đó chọn và khóa một trong ba chế độ con bằng số ngón tay đang duỗi (không tính ngón cái):
+
+| Giai đoạn | Thao tác tay | Kết quả |
+|---|---|---|
+| Đánh thức (`SLEEP -> AWAKE`) | Giơ ngón cái hướng lên (`Thumbs up`) giữ yên `1.0` giây | Chuyển sang trạng thái `AWAKE` và bắt đầu chọn chế độ |
+| Ngủ thủ công (`AWAKE -> SLEEP`) | Nắm đấm giữ `1.0` giây khi đang ở màn hình chọn `AWAKE` | Quay về trạng thái `SLEEP` (giảm tốc độ xuống `sleep_fps`) |
+| Tự động ngủ | Không có hoạt động liên tục trong `10.0` giây (`sleep_after_idle_s`) | Tự về `SLEEP` và bỏ chế độ đang khóa (tạm dừng khi đang giữ/cuộn/nạp clutch) |
+| Chọn `SCROLL` | Giơ 1 ngón (trỏ) giữ `1.0` giây | Khóa vào chế độ cuộn `SCROLL` |
+| Chọn `ARROWS` | Giơ 2 ngón (trỏ + giữa) giữ `1.0` giây | Khóa vào chế độ phím mũi tên `ARROWS` |
+| Chọn `NAVIGATE` | Giơ 3 ngón (trỏ + giữa + áp út) giữ `1.0` giây | Khóa vào chế độ điều hướng `NAVIGATE` |
+| Chờ chọn | Giơ 4 ngón hoặc giơ ngón cái khi đang `AWAKE` | Giữ ở trạng thái chọn `AWAKE \| SELECT` |
+| Thoát chế độ | Chỉ nắm đấm giữ `0.3` giây. Đưa tay ra khỏi camera vẫn giữ chế độ | Mở khóa và quay lại màn hình chọn `AWAKE \| SELECT` |
+
+Chi tiết điều khiển trong từng chế độ con khi đã khóa:
+
+- **`SCROLL`**: Dùng nguyên bộ điều khiển `PinchGestureEngine` (chụm `(4, 8)` rồi mở để cuộn xuống, chụm `(4, 12)` rồi mở để cuộn lên, khép để dừng).
+- **`ARROWS`**: Co các ngón và chạm đầu ngón cái vào đầu ngón trỏ hoặc ngón giữa (hoặc chụm cả 5 đầu ngón), rồi giữ yên `1.0` giây (`clutch_hold_s`) để nạp điểm neo (`ARMED`). Kéo sang trái/phải/lên/xuống vượt `arrow_threshold` (`0.08`) theo trục trội. Mở ngón cái ra (2 khung hình liên tiếp) để bấm `Left`, `Right`, `Up`, hoặc `Down` đúng 1 lần. Kéo `<= arrow_threshold` sẽ hủy không bấm phím.
+- **`NAVIGATE`**: Chụm 5 đầu ngón tay giữ yên `1.0` giây để nạp (`ARMED`), kéo sang trái hoặc phải vượt `arrow_threshold` rồi xòe 5 ngón để gửi `Alt+Left` (`BACK`) hoặc `Alt+Right` (`FWD`). Kéo dọc hoặc kéo `<= arrow_threshold` sẽ hủy. Giữ ổn định chụm ngón cái-trỏ `(4, 8)` (`< 0.35`, ngón giữa tách rõ) trong `0.3` giây (`esc_hold_s`) để nhấn `Esc` một lần mỗi lần chụm (mở đạt `>= 0.45` để nhả chốt).
+
+### Chế độ tùy chọn `pinch`
+
+Để dùng trực tiếp chế độ `pinch` không qua bước chọn ngón, đặt `"gesture_mode": "pinch"` trong `config.json`:
 
 | Trạng thái | Thao tác tay | Kết quả |
 |---|---|---|
@@ -82,7 +103,18 @@ Quy tắc điều khiển, đổi hướng và hủy trong chế độ `pinch`:
 
 | Khóa | Mặc định | Ý nghĩa |
 |---|---|---|
-| `gesture_mode` | `"pinch"` | Chọn bộ máy cử chỉ (`"pinch"` hoặc `"classic"`) |
+| `gesture_mode` | `"modes"` | Chọn bộ máy cử chỉ (`"modes"`, `"pinch"`, hoặc `"classic"`) |
+| `mode_select_hold_s` | `1.0` | Thời gian giữ số ngón tay (giây) để khóa chế độ trong `modes` |
+| `mode_exit_hold_s` | `0.3` | Thời gian giữ nắm đấm (giây) để thoát chế độ trong `modes` |
+| `mode_timeout_s` | `0.0` | `0` nghĩa là chỉ nắm tay mới thoát chế độ, mất tay bao lâu cũng giữ chế độ. Đặt số giây lớn hơn `0` để tự thoát khi mất tay quá thời gian đó |
+| `arrow_threshold` | `0.08` | Độ lệch chuẩn hóa theo trục trội để nhấn phím mũi tên trong `ARROWS` hoặc điều hướng trong `NAVIGATE` |
+| `wake_hold_s` | `1.0` | Thời gian giữ yên cử chỉ giơ ngón cái (giây) để đánh thức từ `SLEEP` |
+| `sleep_after_idle_s` | `10.0` | Thời gian nhàn rỗi (giây) trước khi tự ngủ và bỏ chế độ khóa (`0` = tắt tự ngủ) |
+| `sleep_fist_hold_s` | `1.0` | Thời gian giữ nắm đấm (giây) để ngủ thủ công khi đang `AWAKE` chưa khóa chế độ |
+| `sleep_fps` | `10` | Tốc độ khung hình tối đa khi ở trạng thái `SLEEP` |
+| `bunch_ratio` | `0.25` | Ngưỡng tỉ lệ `dist(tip, centroid) / hand_size` tối đa để nhận diện chụm 5 đầu ngón |
+| `clutch_hold_s` | `1.0` | Thời gian giữ yên chụm 5 ngón (giây) để nạp `ARMED` trong `ARROWS` và `NAVIGATE` |
+| `esc_hold_s` | `0.3` | Thời gian giữ yên chụm ngón cái-trỏ (giây) để nhấn `Esc` trong `NAVIGATE` |
 | `pinch_close_ratio` | `0.35` | Ngưỡng tỉ lệ `dist / hand_size` dưới mức này là chụm ngón hoặc dừng cuộn về `0` |
 | `pinch_open_ratio` | `0.45` | Tỉ lệ mở cặp đang khóa để chuyển từ `PINCHED` sang `SCROLLING` |
 | `pinch_ambiguity_margin` | `0.15` | Biên cách ly tối thiểu cho cặp còn lại (`>= pinch_close_ratio + pinch_ambiguity_margin`) để tránh nhận nhầm hướng |

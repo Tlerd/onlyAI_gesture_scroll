@@ -62,9 +62,47 @@ def detect_pinch_pair(
     return "ambiguous"
 
 
-def is_fist_pose(landmarks: Sequence[Landmark], pinch_close_ratio: float) -> bool:
-    """Detect a true fist without misclassifying an index or middle pinch gesture."""
+def is_thumbs_up(landmarks: Sequence[Landmark]) -> bool:
+    """Detect a thumbs-up pose with four folded fingers and thumb extended upward."""
     _validate_landmarks(landmarks)
+    size = hand_size(landmarks)
+    if size <= 0.0:
+        return False
+
+    all_folded = (
+        not is_finger_extended(landmarks, 8, 6)
+        and not is_finger_extended(landmarks, 12, 10)
+        and not is_finger_extended(landmarks, 16, 14)
+        and not is_finger_extended(landmarks, 20, 18)
+    )
+    if not all_folded:
+        return False
+
+    wrist = landmarks[0]
+    thumb_mcp = landmarks[2]
+    thumb_ip = landmarks[3]
+    thumb_tip = landmarks[4]
+    if _dist_2d(thumb_tip, wrist) <= _dist_2d(thumb_ip, wrist):
+        return False
+    if _dist_2d(thumb_tip, thumb_mcp) <= _dist_2d(thumb_ip, thumb_mcp):
+        return False
+    if thumb_tip.y >= thumb_ip.y:
+        return False
+    if thumb_mcp.y - thumb_tip.y < 0.25 * size:
+        return False
+
+    min_knuckle_y = min(landmarks[idx].y for idx in (5, 9, 13, 17))
+    if min_knuckle_y - thumb_tip.y < 0.05 * size:
+        return False
+
+    return True
+
+
+def is_fist_pose(landmarks: Sequence[Landmark], pinch_close_ratio: float) -> bool:
+    """Detect a true fist without misclassifying an index/middle pinch or thumbs-up."""
+    _validate_landmarks(landmarks)
+    if is_thumbs_up(landmarks):
+        return False
     all_folded = (
         not is_finger_extended(landmarks, 8, 6)
         and not is_finger_extended(landmarks, 12, 10)

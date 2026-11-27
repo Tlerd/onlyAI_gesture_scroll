@@ -5,7 +5,13 @@ from collections.abc import Sequence
 import cv2
 import numpy as np
 
-from gesture_scroll.types import AppMode, GestureAction, GesturePhase, Landmark
+from gesture_scroll.types import (
+    AppMode,
+    GestureAction,
+    GesturePhase,
+    Landmark,
+    LockedMode,
+)
 
 _HAND_CONNECTIONS: tuple[tuple[int, int], ...] = (
     (0, 1),
@@ -41,11 +47,13 @@ class PreviewWindow:
         height: int = 240,
         window_name: str = "Gesture Scroll",
         deadzone: float = 0.04,
+        arrow_threshold: float = 0.08,
     ) -> None:
         self.width = width
         self.height = height
         self.window_name = window_name
         self.deadzone = deadzone
+        self.arrow_threshold = arrow_threshold
         self._window_created = False
 
     def _ensure_window(self) -> None:
@@ -80,6 +88,24 @@ class PreviewWindow:
         cv2.line(canvas, (0, top_y), (w, top_y), (120, 120, 255), 1)
         cv2.line(canvas, (0, bot_y), (w, bot_y), (120, 120, 255), 1)
         cv2.line(canvas, (0, ay), (w, ay), (0, 255, 0), 2)
+
+    def _draw_arrow_guides(
+        self, canvas: np.ndarray, anchor_x: float, anchor_y: float
+    ) -> None:
+        h, w = canvas.shape[:2]
+        ax = int(anchor_x * w)
+        ay = int(anchor_y * h)
+        tx = int(self.arrow_threshold * w)
+        ty = int(self.arrow_threshold * h)
+        cv2.rectangle(
+            canvas,
+            (max(0, ax - tx), max(0, ay - ty)),
+            (min(w - 1, ax + tx), min(h - 1, ay + ty)),
+            (120, 180, 255),
+            1,
+        )
+        cv2.line(canvas, (max(0, ax - 8), ay), (min(w - 1, ax + 8), ay), (0, 255, 0), 2)
+        cv2.line(canvas, (ax, max(0, ay - 8)), (ax, min(h - 1, ay + 8)), (0, 255, 0), 2)
 
     def _draw_hold_bar(self, canvas: np.ndarray, progress: float) -> None:
         h, w = canvas.shape[:2]
@@ -149,6 +175,12 @@ class PreviewWindow:
 
         if action.phase == GesturePhase.SCROLLING and action.anchor_y is not None:
             self._draw_scroll_guides(canvas, action.anchor_y)
+        elif (
+            action.active_mode in (LockedMode.ARROWS, LockedMode.NAVIGATE)
+            and action.anchor_x is not None
+            and action.anchor_y is not None
+        ):
+            self._draw_arrow_guides(canvas, action.anchor_x, action.anchor_y)
 
         if landmarks is not None and len(landmarks) == 21:
             self._draw_landmarks(canvas, landmarks)
@@ -158,22 +190,38 @@ class PreviewWindow:
             ):
                 self._draw_pinch_guides(canvas, landmarks, action)
 
-        if action.phase == GesturePhase.HOLDING_PALM:
+        if (
+            action.phase in (GesturePhase.HOLDING_PALM, GesturePhase.SELECTING)
+            or action.hold_progress > 0.0
+        ):
             self._draw_hold_bar(canvas, action.hold_progress)
         elif action.anchor_y is None:
             self._draw_pinch_info_bar(canvas, action)
 
-        badge_color = (
-            (0, 220, 0) if action.mode == AppMode.ENABLED else (0, 80, 255)
-        )
+        if action.phase == GesturePhase.SLEEPING:
+            badge_color = (255, 180, 60)
+        elif action.mode == AppMode.ENABLED:
+            badge_color = (0, 220, 0)
+        else:
+            badge_color = (0, 80, 255)
         status = action.status_text or action.phase.name
+        is_modes_status = (
+            action.active_mode is not None
+            or action.phase in (GesturePhase.SELECTING, GesturePhase.SLEEPING)
+            or status.startswith("AWAKE")
+        )
+        if is_modes_status:
+            title_text = status
+        else:
+            title_text = f"{action.mode.name} | {status}"
+        title_scale = 0.38 if len(title_text) > 22 else 0.45
         cv2.rectangle(canvas, (0, 0), (self.width, 26), (20, 20, 20), -1)
         cv2.putText(
             canvas,
-            f"{action.mode.name} | {status}",
+            title_text,
             (6, 17),
             cv2.FONT_HERSHEY_SIMPLEX,
-            0.45,
+            title_scale,
             badge_color,
             1,
             cv2.LINE_AA,

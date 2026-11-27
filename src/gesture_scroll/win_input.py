@@ -11,8 +11,21 @@ INPUT_KEYBOARD = 1
 MOUSEEVENTF_WHEEL = 0x0800
 KEYEVENTF_KEYUP = 0x0002
 VK_MENU = 0x12
+VK_ESCAPE = 0x1B
 VK_LEFT = 0x25
+VK_UP = 0x26
 VK_RIGHT = 0x27
+VK_DOWN = 0x28
+
+KeyName = Literal["left", "right", "up", "down", "esc"]
+
+_KEY_VK_MAP: dict[KeyName, int] = {
+    "left": VK_LEFT,
+    "right": VK_RIGHT,
+    "up": VK_UP,
+    "down": VK_DOWN,
+    "esc": VK_ESCAPE,
+}
 
 _ULONG_PTR = (
     ctypes.c_uint64 if ctypes.sizeof(ctypes.c_void_p) == 8 else ctypes.c_uint32
@@ -71,6 +84,9 @@ class InputController(Protocol):
 
     def navigate(self, direction: Literal["back", "forward"]) -> None:
         """Trigger browser history navigation back or forward."""
+
+    def press_key(self, key: KeyName) -> None:
+        """Send a single key press and release event."""
 
 
 def _make_key_input(vk_code: int, key_up: bool = False) -> INPUT:
@@ -137,5 +153,17 @@ class WindowsSendInputController:
             _make_key_input(vk_dir, key_up=False),
             _make_key_input(vk_dir, key_up=True),
             _make_key_input(VK_MENU, key_up=True),
+        )
+        self._send(events)
+
+    def press_key(self, key: KeyName) -> None:
+        """Send an atomic key down + key up sequence via SendInput."""
+        vk_code = _KEY_VK_MAP.get(key)
+        if vk_code is None:
+            raise ValueError(f"Unsupported key: {key!r}")
+        array_type = INPUT * 2
+        events = array_type(
+            _make_key_input(vk_code, key_up=False),
+            _make_key_input(vk_code, key_up=True),
         )
         self._send(events)

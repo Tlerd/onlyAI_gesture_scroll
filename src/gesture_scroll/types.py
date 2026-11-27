@@ -41,6 +41,17 @@ class GesturePhase(Enum):
     PAUSED = "paused"
     HOLDING_PALM = "holding_palm"
     DISABLED = "disabled"
+    SELECTING = "selecting"
+    ACTIVE = "active"
+    SLEEPING = "sleeping"
+
+
+class LockedMode(Enum):
+    """Locked sub-mode within the modes gesture engine."""
+
+    SCROLL = "scroll"
+    ARROWS = "arrows"
+    NAVIGATE = "navigate"
 
 
 class ActionType(Enum):
@@ -51,6 +62,7 @@ class ActionType(Enum):
     SWIPE_BACK = "swipe_back"
     SWIPE_FORWARD = "swipe_forward"
     TOGGLE_ENABLED = "toggle_enabled"
+    KEY_PRESS = "key_press"
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,6 +78,9 @@ class GestureAction:
     status_text: str = ""
     locked_direction: int | None = None
     scroll_speed: float = 0.0
+    key_name: str | None = None
+    active_mode: LockedMode | None = None
+    anchor_x: float | None = None
 
 
 class GestureEngineProtocol(Protocol):

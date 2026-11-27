@@ -4,6 +4,7 @@ import argparse
 import sys
 import time
 from pathlib import Path
+from typing import cast
 
 from gesture_scroll.native_logs import silence_native_stderr  # before mediapipe
 
@@ -13,11 +14,17 @@ from gesture_scroll.camera import CameraStream
 from gesture_scroll.config import AppConfig, load_config
 from gesture_scroll.gesture import GestureEngine
 from gesture_scroll.model_loader import ensure_model
+from gesture_scroll.modes import ModesGestureEngine
 from gesture_scroll.pinch import PinchGestureEngine
 from gesture_scroll.preview import PreviewWindow
 from gesture_scroll.tracker import HandTracker
-from gesture_scroll.types import ActionType, GestureEngineProtocol
-from gesture_scroll.win_input import InputController, WindowsSendInputController
+from gesture_scroll.types import (
+    ActionType,
+    GestureAction,
+    GestureEngineProtocol,
+    GesturePhase,
+)
+from gesture_scroll.win_input import InputController, KeyName, WindowsSendInputController
 
 _DEFAULT_CONFIG_PATH = Path("config.json")
 _DEFAULT_MODEL_PATH = Path("models/hand_landmarker.task")
@@ -32,6 +39,12 @@ class FrameRateLimiter:
             raise ValueError(f"target_fps must be > 0, got {target_fps}")
         self.interval = 1.0 / target_fps
         self._last_tick = time.monotonic()
+
+    def set_fps(self, target_fps: int) -> None:
+        """Update the target frame rate interval."""
+        if target_fps <= 0:
+            raise ValueError(f"target_fps must be > 0, got {target_fps}")
+        self.interval = 1.0 / target_fps
 
     def wait(self) -> float:
         """Sleep for the remaining frame budget and return elapsed seconds."""
@@ -73,19 +86,29 @@ def _prepare_rgb_for_inference(frame_bgr: cv2.Mat) -> cv2.Mat:
 
 def _dispatch_action(
     controller: InputController,
-    action_type: ActionType,
-    scroll_delta: float,
+    action: GestureAction,
 ) -> None:
-    if action_type == ActionType.SCROLL:
-        controller.scroll(scroll_delta)
-    elif action_type == ActionType.SWIPE_BACK:
+    if action.action_type == ActionType.SCROLL:
+        controller.scroll(action.scroll_delta)
+    elif action.action_type == ActionType.SWIPE_BACK:
         controller.navigate("back")
-    elif action_type == ActionType.SWIPE_FORWARD:
+    elif action.action_type == ActionType.SWIPE_FORWARD:
         controller.navigate("forward")
+    elif action.action_type == ActionType.KEY_PRESS and action.key_name is not None:
+        controller.press_key(cast(KeyName, action.key_name))
+
+
+def target_fps_for_action(cfg: AppConfig, action: GestureAction) -> int:
+    """Return sleep_fps (capped by cfg.fps) when sleeping, else cfg.fps."""
+    if action.phase == GesturePhase.SLEEPING:
+        return min(cfg.sleep_fps, cfg.fps)
+    return cfg.fps
 
 
 def create_gesture_engine(cfg: AppConfig) -> GestureEngineProtocol:
     """Create the gesture engine configured by cfg.gesture_mode."""
+    if cfg.gesture_mode == "modes":
+        return ModesGestureEngine(cfg)
     if cfg.gesture_mode == "pinch":
         return PinchGestureEngine(cfg)
     if cfg.gesture_mode == "classic":
@@ -113,6 +136,7 @@ def run_app(
             width=cfg.preview_width,
             height=cfg.preview_height,
             deadzone=cfg.deadzone,
+            arrow_threshold=cfg.arrow_threshold,
         )
         limiter = FrameRateLimiter(cfg.fps)
 
@@ -134,11 +158,12 @@ def run_app(
 
             landmarks = tracker.detect(frame_rgb, timestamp_ms)
             action = engine.update(landmarks, timestamp_ms / 1000.0)
-            _dispatch_action(controller, action.action_type, action.scroll_delta)
+            _dispatch_action(controller, action)
 
             if not preview.render(frame_bgr, landmarks, action, fps_actual):
                 break
 
+            limiter.set_fps(target_fps_for_action(cfg, action))
             dt = limiter.wait()
             fps_actual = 0.9 * fps_actual + 0.1 / dt
     finally:

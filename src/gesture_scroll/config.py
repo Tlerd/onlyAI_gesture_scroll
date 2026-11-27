@@ -24,7 +24,18 @@ class AppConfig:
     preview_height: int = 240
     pose_debounce_frames: int = 2
     palm_stability_threshold: float = 0.06
-    gesture_mode: str = "pinch"
+    gesture_mode: str = "modes"
+    mode_select_hold_s: float = 1.0
+    mode_exit_hold_s: float = 0.3
+    mode_timeout_s: float = 0.0  # 0 = never leave a mode when the hand is gone; only a fist exits
+    arrow_threshold: float = 0.08
+    wake_hold_s: float = 1.0
+    sleep_after_idle_s: float = 10.0
+    sleep_fist_hold_s: float = 1.0
+    sleep_fps: int = 10
+    bunch_ratio: float = 0.25
+    clutch_hold_s: float = 1.0
+    esc_hold_s: float = 0.3
     pinch_close_ratio: float = 0.35
     pinch_open_ratio: float = 0.45
     pinch_ambiguity_margin: float = 0.15
@@ -80,10 +91,45 @@ def validate_config(cfg: AppConfig) -> AppConfig:
         raise ValueError(
             f"palm_stability_threshold must be > 0, got {cfg.palm_stability_threshold}"
         )
-    if cfg.gesture_mode not in ("pinch", "classic"):
+    if cfg.gesture_mode not in ("modes", "pinch", "classic"):
         raise ValueError(
-            f"gesture_mode must be 'pinch' or 'classic', got {cfg.gesture_mode!r}"
+            "gesture_mode must be 'modes', 'pinch', or 'classic', "
+            f"got {cfg.gesture_mode!r}"
         )
+    if cfg.mode_select_hold_s <= 0.0:
+        raise ValueError(
+            f"mode_select_hold_s must be > 0, got {cfg.mode_select_hold_s}"
+        )
+    if cfg.mode_exit_hold_s <= 0.0:
+        raise ValueError(
+            f"mode_exit_hold_s must be > 0, got {cfg.mode_exit_hold_s}"
+        )
+    if cfg.mode_timeout_s < 0.0:
+        raise ValueError(
+            f"mode_timeout_s must be >= 0 (0 = never), got {cfg.mode_timeout_s}"
+        )
+    if cfg.arrow_threshold <= 0.0:
+        raise ValueError(
+            f"arrow_threshold must be > 0, got {cfg.arrow_threshold}"
+        )
+    if cfg.wake_hold_s <= 0.0:
+        raise ValueError(f"wake_hold_s must be > 0, got {cfg.wake_hold_s}")
+    if cfg.sleep_after_idle_s < 0.0:
+        raise ValueError(
+            f"sleep_after_idle_s must be >= 0, got {cfg.sleep_after_idle_s}"
+        )
+    if cfg.sleep_fist_hold_s <= 0.0:
+        raise ValueError(
+            f"sleep_fist_hold_s must be > 0, got {cfg.sleep_fist_hold_s}"
+        )
+    if cfg.sleep_fps <= 0:
+        raise ValueError(f"sleep_fps must be > 0, got {cfg.sleep_fps}")
+    if cfg.bunch_ratio <= 0.0:
+        raise ValueError(f"bunch_ratio must be > 0, got {cfg.bunch_ratio}")
+    if cfg.clutch_hold_s <= 0.0:
+        raise ValueError(f"clutch_hold_s must be > 0, got {cfg.clutch_hold_s}")
+    if cfg.esc_hold_s <= 0.0:
+        raise ValueError(f"esc_hold_s must be > 0, got {cfg.esc_hold_s}")
     if cfg.pinch_close_ratio <= 0.0:
         raise ValueError(
             f"pinch_close_ratio must be > 0, got {cfg.pinch_close_ratio}"
