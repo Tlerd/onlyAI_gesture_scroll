@@ -29,3 +29,8 @@ Thumbs.db
 # Explicit model and bytecode patterns
 models/*.task
 *.pyc
+
+# Rust port: large model files and local test images
+rust/models/
+rust/testdata/
+rust/target/
