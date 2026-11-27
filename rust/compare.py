@@ -80,7 +80,7 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    model_path = repo_root / "models/hand_landmarker.task"
+    model_path = repo_root / "rust/models/hand_landmarker.task"
     img = cv2.imread(str(args.image))
     if img is None:
         raise FileNotFoundError(f"Could not read image: {args.image}")

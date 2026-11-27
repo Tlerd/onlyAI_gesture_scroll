@@ -1,7 +1,7 @@
 """Serve the gesture renderer page and save the PNGs it posts.
 
 Run from the project root:
-    uv run python tools/gesture-renderer/serve.py
+    uv run --no-project python tools/gesture-renderer/serve.py
 Then open http://127.0.0.1:8765/ ; the page renders every gesture and
 POSTs each PNG to /save/<name>, which writes docs/gestures/<name>.png.
 """

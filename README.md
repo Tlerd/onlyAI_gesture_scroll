@@ -198,8 +198,7 @@ Tệp thiếu khóa nào thì ứng dụng dùng giá trị mặc định cho kh
 | `flip_horizontal` | `true` | Lật gương hình webcam |
 | `preview_width`, `preview_height` | `320`, `240` | Kích thước cửa sổ xem trước |
 
-Bản Rust chỉ có bộ cử chỉ `"modes"`, nên `gesture_mode` phải là `"modes"`.
-Các khóa `esc_hold_s`, `sensitivity`, `deadzone`, `palm_hold_seconds` và `swipe_*` chỉ dùng cho bản Python cũ.
+Ứng dụng chỉ có một bộ cử chỉ, nên `gesture_mode` luôn là `"modes"`.
 
 ## Xử lý sự cố
 
@@ -213,7 +212,7 @@ Các khóa `esc_hold_s`, `sensitivity`, `deadzone`, `palm_hold_seconds` và `swi
 
 ## Dành cho nhà phát triển
 
-Mã nguồn chính là bản Rust trong thư mục `rust/`.
+Mã nguồn nằm trong thư mục `rust/`.
 Xem [rust/README.md](rust/README.md) để biết cách dựng mô hình ONNX, kiểm thử, dựng và đóng gói.
 
 Tóm tắt các lệnh (chạy trong thư mục `rust/`):
@@ -246,23 +245,17 @@ Cấu trúc mã nguồn trong `rust/src/`:
 | `preview.rs`, `font.rs` | Cửa sổ xem trước và thanh trạng thái |
 | `config.rs` | Đọc và kiểm tra `config.json` |
 
-### Bản Python cũ
-
-Bản Python đầu tiên nằm trong `python/` và vẫn chạy được.
-Bản này có thêm bộ cử chỉ `"pinch"` và `"classic"`, nhưng `NAVIGATE` và `Esc` vẫn dùng cách cũ.
-Xem [python/README.md](python/README.md) để biết cách chạy và kiểm thử.
-
 ### Cấu trúc thư mục
 
 | Thư mục | Nội dung |
 |---|---|
 | `rust/` | Bản chính (Rust): mã nguồn, script đóng gói, script dựng mô hình ONNX |
-| `python/` | Bản Python cũ: mã nguồn, kiểm thử, script đóng gói |
 | `docs/gestures/` | Ảnh minh họa cử chỉ trong README |
-| `docs/plans/` | Kế hoạch thiết kế của từng phiên bản |
+| `docs/plans/` | Kế hoạch thiết kế của từng phiên bản, kể cả bản Python đầu tiên đã xóa |
+| `docs/BAI-HOC.md` | Các lỗi đã gặp, nguyên nhân và cách khắc phục |
 | `docs/README-windows.txt` | Hướng dẫn ngắn đi kèm file zip phát hành |
 | `tools/gesture-renderer/` | Công cụ dựng ảnh minh họa bằng three.js |
-| `config.json` | Cấu hình mặc định, dùng chung cho cả hai bản |
+| `config.json` | Cấu hình mặc định, được chép vào file zip phát hành |
 
 ### Ảnh minh họa cử chỉ
 

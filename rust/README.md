@@ -1,8 +1,8 @@
 # gesture-scroll (Rust port)
 
-A Rust port of the Python app's default `"modes"` gesture set: thumbs-up wake, sleep,
-finger-count mode select, SCROLL, ARROWS and NAVIGATE. The `"pinch"` and `"classic"`
-gesture modes are not ported.
+The gesture-scroll app: thumbs-up wake, sleep, finger-count mode select, SCROLL, ARROWS
+and NAVIGATE. It started as a port of a Python app (removed from the repository; the design
+notes are in [docs/plans/](../docs/plans/)).
 
 Hand tracking re-implements MediaPipe's pipeline with ONNX Runtime (`ort`, statically
 linked): palm detection, rotated ROI, the 21-point landmark model, and ROI tracking
@@ -41,10 +41,9 @@ gesture-scroll [--config <path>] [--models-dir <path>] [--verbose] [--image <pat
 - `--image <path>` runs tracking on one image and prints the landmarks as JSON.
   A folder path runs every image in name order as one video and prints one JSON line per image.
 
-The gestures and `config.json` keys are the same as in the main [README](../README.md),
-except for the differences below.
+The gestures and `config.json` keys are described in the main [README](../README.md).
 
-## Differences from the Python build
+## Behavior notes
 
 - **Landmark smoothing.** A One Euro filter smooths the 21 landmarks before gesture logic
   and drawing. Keys: `landmark_min_cutoff` (default `0.5`, lower is smoother) and
@@ -55,7 +54,6 @@ except for the differences below.
 - **NAVIGATE Esc.** Hold up index and middle fingers with the tips touching, then spread
   them into a V. Esc is pressed once per touch. Ring and pinky must stay folded.
   Keys: `esc_touch_ratio` (`0.30`), `esc_spread_ratio` (`0.55`), `esc_window_s` (`1.5`).
-  The Python key `esc_hold_s` is ignored.
 - **Fist misreads.** In a dark room the model sometimes reads a fist as 1-4 fingers for a
   frame or two. While a fist hold (exit or sleep) is running, a non-fist frame is ignored
   if a fist was seen at most `fist_grace_s` ago (default `0.2`). Only a real fist frame
@@ -74,7 +72,7 @@ the two ONNX models, `config.json` and `README.txt`.
 
 ## Measured (2026-11-28, same laptop)
 
-| | Python build | Rust build |
+| | Old Python build (removed) | Rust build |
 |---|---|---|
 | Release zip | 139 MB | 15.6 MB |
 | Unpacked folder | 345 MB | 38 MB |
@@ -84,4 +82,8 @@ the two ONNX models, `config.json` and `README.txt`.
 | Tests | 138 (pytest) | 64 (`cargo test`) |
 
 Landmark error against MediaPipe Python on the same image: mean 0.013, max 0.046
-(normalized image units). Run `uv run --project python python rust/compare.py` from the repository root to check.
+(normalized image units). To check, run this from the repository root (it uses `rust/models/hand_landmarker.task` from `convert-models.ps1`):
+
+```powershell
+uv run --no-project --python 3.12 --with mediapipe --with opencv-python python rust/compare.py
+```

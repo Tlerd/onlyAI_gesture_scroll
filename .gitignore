@@ -1,36 +1,18 @@
-# Python
+# Build output and release zips
+build/
+
+# Rust: build output, converted models, local test images
+rust/target/
+rust/models/
+rust/testdata/
+
+# Python caches from helper scripts (tools/, rust/compare.py)
 __pycache__/
 *.py[cod]
-*$py.class
-*.egg-info/
-.eggs/
-build/
-dist/
-
-# Virtual environments
 .venv/
-venv/
-
-# Testing
-.pytest_cache/
-.coverage
-htmlcov/
-
-# MediaPipe downloaded models
-models/hand_landmarker.task
-models/*.tmp
 
 # Editors & OS
 .vscode/
 .idea/
 Thumbs.db
 .DS_Store
-
-# Explicit model and bytecode patterns
-models/*.task
-*.pyc
-
-# Rust port: large model files and local test images
-rust/models/
-rust/testdata/
-rust/target/
