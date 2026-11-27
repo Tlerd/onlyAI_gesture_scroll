@@ -5,10 +5,10 @@ $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path $PSScriptRoot -Parent)
 
 # Download models/hand_landmarker.task if it is missing, then unpack its two .tflite files.
-uv run python -c "from pathlib import Path; from gesture_scroll.model_loader import ensure_model; ensure_model(Path('models/hand_landmarker.task'))"
+uv run --project python python -c "from pathlib import Path; from gesture_scroll.model_loader import ensure_model; ensure_model(Path('models/hand_landmarker.task'))"
 $work = Join-Path $env:TEMP 'gesture-scroll-onnx'
 New-Item -ItemType Directory -Force $work | Out-Null
-uv run python -c "import sys, zipfile; zipfile.ZipFile('models/hand_landmarker.task').extractall(sys.argv[1])" $work
+uv run --project python python -c "import sys, zipfile; zipfile.ZipFile('models/hand_landmarker.task').extractall(sys.argv[1])" $work
 
 New-Item -ItemType Directory -Force rust/models | Out-Null
 $conv = @('run', '--no-project', '--python', '3.12', '--with', 'tf2onnx', '--with', 'tensorflow-cpu', '--with', 'numpy<2', 'python', '-I', '-m', 'tf2onnx.convert', '--opset', '17')

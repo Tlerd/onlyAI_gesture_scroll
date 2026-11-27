@@ -248,25 +248,21 @@ Cấu trúc mã nguồn trong `rust/src/`:
 
 ### Bản Python cũ
 
-Bản Python đầu tiên nằm trong `src/gesture_scroll/` và vẫn chạy được.
-Bản này có thêm bộ cử chỉ `"pinch"` và `"classic"`.
-Chế độ `NAVIGATE` của bản Python vẫn dùng cách cũ: chụm 5 ngón để Back/Forward, chụm cái và trỏ giữ 0.3 giây để bấm `Esc`.
+Bản Python đầu tiên nằm trong `python/` và vẫn chạy được.
+Bản này có thêm bộ cử chỉ `"pinch"` và `"classic"`, nhưng `NAVIGATE` và `Esc` vẫn dùng cách cũ.
+Xem [python/README.md](python/README.md) để biết cách chạy và kiểm thử.
 
-Cần [`uv`](https://docs.astral.sh/uv/). Chạy ở thư mục gốc:
+### Cấu trúc thư mục
 
-```powershell
-uv sync --extra dev
-```
-
-```powershell
-uv run python -m gesture_scroll
-```
-
-```powershell
-uv run pytest -q
-```
-
-Các tệp `PLAN*.md` ghi lại kế hoạch thiết kế của từng phiên bản.
+| Thư mục | Nội dung |
+|---|---|
+| `rust/` | Bản chính (Rust): mã nguồn, script đóng gói, script dựng mô hình ONNX |
+| `python/` | Bản Python cũ: mã nguồn, kiểm thử, script đóng gói |
+| `docs/gestures/` | Ảnh minh họa cử chỉ trong README |
+| `docs/plans/` | Kế hoạch thiết kế của từng phiên bản |
+| `docs/README-windows.txt` | Hướng dẫn ngắn đi kèm file zip phát hành |
+| `tools/gesture-renderer/` | Công cụ dựng ảnh minh họa bằng three.js |
+| `config.json` | Cấu hình mặc định, dùng chung cho cả hai bản |
 
 ### Ảnh minh họa cử chỉ
 
@@ -276,7 +272,7 @@ Các tệp `PLAN*.md` ghi lại kế hoạch thiết kế của từng phiên b�
 1. Chạy máy chủ nhỏ ở thư mục gốc:
 
 ```powershell
-uv run python tools/gesture-renderer/serve.py
+uv run --no-project python tools/gesture-renderer/serve.py
 ```
 
 2. Mở `http://127.0.0.1:8765/` để xem trước, hoặc `http://127.0.0.1:8765/?save=1` để ghi đè các tệp PNG.

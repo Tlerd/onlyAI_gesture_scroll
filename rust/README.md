@@ -6,7 +6,7 @@ gesture modes are not ported.
 
 Hand tracking re-implements MediaPipe's pipeline with ONNX Runtime (`ort`, statically
 linked): palm detection, rotated ROI, the 21-point landmark model, and ROI tracking
-between frames. The design is in [PLAN-port.md](PLAN-port.md).
+between frames. The design is in [PLAN-port.md](../docs/plans/PLAN-port.md).
 
 ## Build
 
@@ -84,4 +84,4 @@ the two ONNX models, `config.json` and `README.txt`.
 | Tests | 138 (pytest) | 64 (`cargo test`) |
 
 Landmark error against MediaPipe Python on the same image: mean 0.013, max 0.046
-(normalized image units). Run `uv run python rust/compare.py` from the project root to check.
+(normalized image units). Run `uv run --project python python rust/compare.py` from the repository root to check.

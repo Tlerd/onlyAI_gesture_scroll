@@ -27,7 +27,7 @@ Get-ChildItem 'rust\target\release\onnxruntime*.dll' -ErrorAction SilentlyContin
 Copy-Item 'rust\models\hand_detector.onnx' (Join-Path $out 'models\hand_detector.onnx') -Force
 Copy-Item 'rust\models\hand_landmarks.onnx' (Join-Path $out 'models\hand_landmarks.onnx') -Force
 Copy-Item 'config.json' (Join-Path $out 'config.json') -Force
-Copy-Item 'packaging\README-windows.txt' (Join-Path $out 'README.txt') -Force
+Copy-Item 'docs\README-windows.txt' (Join-Path $out 'README.txt') -Force
 
 # Verify the staged executable runs without DirectML.dll beside it (using --image smoke check).
 $stagedExe = Join-Path $out 'gesture-scroll.exe'
