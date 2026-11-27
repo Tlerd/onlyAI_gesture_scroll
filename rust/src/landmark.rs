@@ -61,6 +61,9 @@ pub fn unproject_landmarks(
 
 /// Landmarks MediaPipe uses for the tracking ROI: wrist, thumb base and the two lower joints of
 /// each finger. Fingertips are left out, so a curled or mis-predicted fingertip cannot warp the ROI.
+/// Smallest tracking crop side, in pixels.
+pub const MIN_ROI_SIZE_PX: f32 = 32.0;
+
 pub const ROI_LANDMARKS: [usize; 12] = [0, 1, 2, 3, 5, 6, 9, 10, 13, 14, 17, 18];
 
 /// Derive the next frame's rotated square ROI from the previous 21 normalized landmarks.
@@ -102,7 +105,8 @@ pub fn landmarks_to_roi(landmarks: &[[f32; 3]; 21], img_w: f32, img_h: f32) -> H
     let sin_r = rotation.sin();
     let cx_px = cx_rot * cos_r - cy_rot * sin_r;
     let cy_px = cx_rot * sin_r + cy_rot * cos_r;
-    let size_px = box_w.max(box_h) * 2.0;
+    // A collapsed landmark set would give a zero-size crop and wedge tracking.
+    let size_px = (box_w.max(box_h) * 2.0).max(MIN_ROI_SIZE_PX);
 
     HandRoi {
         cx_px,
@@ -146,6 +150,14 @@ mod tests {
         assert!((a.cx_px - b.cx_px).abs() < 1e-3);
         assert!((a.cy_px - b.cy_px).abs() < 1e-3);
         assert!((a.size_px - b.size_px).abs() < 1e-3);
+    }
+
+    #[test]
+    fn roi_never_collapses_to_zero_size() {
+        let lm = [[0.5f32, 0.5, 0.0]; 21];
+        let roi = landmarks_to_roi(&lm, 640.0, 480.0);
+        assert!(roi.size_px >= MIN_ROI_SIZE_PX);
+        assert!(roi.cx_px.is_finite() && roi.cy_px.is_finite());
     }
 
     #[test]

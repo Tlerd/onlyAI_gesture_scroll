@@ -1,8 +1,7 @@
 use crate::config::AppConfig;
 use crate::geometry::{
-    apply_ema, count_extended_fingers, fingertip_centroid, hand_anchor_point, hand_size,
-    is_bunched_pose, is_finger_extended, is_fist_pose, is_thumb_pinch_clutch, is_thumbs_up,
-    pair_ratio,
+    count_extended_fingers, fingertip_centroid, hand_anchor_point, hand_size, is_bunched_pose,
+    is_finger_extended, is_fist_pose, is_thumb_pinch_clutch, is_thumbs_up, pair_ratio,
 };
 use crate::pinch::PinchGestureEngine;
 use crate::types::{
@@ -88,6 +87,10 @@ impl BunchClutch {
 
     fn is_busy(&self) -> bool {
         matches!(self.state, ClutchState::Holding | ClutchState::Armed)
+    }
+
+    fn is_armed(&self) -> bool {
+        self.state == ClutchState::Armed
     }
 
     fn reset(&mut self) {
@@ -214,10 +217,10 @@ impl BunchClutch {
                 if bunched {
                     self.unbunch_frames = 0;
                     let (cx, cy) = fingertip_centroid(lms);
-                    self.smoothed_x =
-                        Some(apply_ema(self.smoothed_x, cx, self.config.smoothing_alpha));
-                    self.smoothed_y =
-                        Some(apply_ema(self.smoothed_y, cy, self.config.smoothing_alpha));
+                    // Landmarks are already One Euro smoothed in app.rs. A second EMA
+                    // here added lag and cancelled quick drags.
+                    self.smoothed_x = Some(cx);
+                    self.smoothed_y = Some(cy);
                     let (direction, dom_offset) = self.compute_direction();
                     return ClutchStep::Armed {
                         direction: Some(direction),
@@ -782,8 +785,10 @@ impl ModesGestureEngine {
         let Some(lms) = landmarks.filter(|l| hand_size(l) >= self.config.pinch_min_hand_size)
         else {
             self.clear_selection();
-            self.sleep_fist_hold_start = None;
-            self.sleep_fist_latched = false;
+            if !self.within_fist_grace(timestamp_s) {
+                self.sleep_fist_hold_start = None;
+                self.sleep_fist_latched = false;
+            }
             if self.should_auto_sleep(timestamp_s) {
                 return self.enter_sleep();
             }
@@ -914,7 +919,9 @@ impl ModesGestureEngine {
     fn handle_locked(&mut self, landmarks: Option<&[Landmark]>, timestamp_s: f64) -> GestureAction {
         let Some(lms) = landmarks.filter(|l| hand_size(l) >= self.config.pinch_min_hand_size)
         else {
-            self.fist_hold_start = None;
+            if !self.within_fist_grace(timestamp_s) {
+                self.fist_hold_start = None;
+            }
             if self.config.mode_timeout_s > 0.0
                 && let Some(seen) = self.last_hand_seen_ts
             {
@@ -937,16 +944,34 @@ impl ModesGestureEngine {
 
         self.last_hand_seen_ts = Some(timestamp_s);
 
-        let suppress_fist = matches!(
-            self.locked_mode,
-            Some(LockedMode::Arrows | LockedMode::Navigate)
-        ) && is_bunched_pose(lms, self.config.bunch_ratio);
+        // While a clutch is armed, a fist-like frame is the release of the drag: the
+        // sub-engine must see it and press the key before a fist can start an exit.
+        let clutch_armed = match self.locked_mode {
+            Some(LockedMode::Arrows) => self
+                .arrows_engine
+                .as_ref()
+                .is_some_and(|e| e.clutch.is_armed()),
+            Some(LockedMode::Navigate) => self
+                .navigate_engine
+                .as_ref()
+                .is_some_and(|e| e.clutch.is_armed()),
+            _ => false,
+        };
+        let suppress_fist = clutch_armed
+            || (matches!(
+                self.locked_mode,
+                Some(LockedMode::Arrows | LockedMode::Navigate)
+            ) && is_bunched_pose(lms, self.config.bunch_ratio));
 
         let fist_now = !suppress_fist && is_fist_pose(lms, self.config.pinch_close_ratio);
         if fist_now {
             self.last_fist_ts = Some(timestamp_s);
         }
-        if fist_now || (self.fist_hold_start.is_some() && self.within_fist_grace(timestamp_s)) {
+        if fist_now
+            || (!suppress_fist
+                && self.fist_hold_start.is_some()
+                && self.within_fist_grace(timestamp_s))
+        {
             self.last_activity_ts = Some(timestamp_s);
             let hold_start = *self.fist_hold_start.get_or_insert(timestamp_s);
             let elapsed = (timestamp_s - hold_start).max(0.0);
@@ -1713,11 +1738,13 @@ mod tests {
         let mut eng_ema = ModesGestureEngine::new(cfg_ema);
         let t_ema = lock_mode(&mut eng_ema, 2, 0.0);
         let t_ema_arm = arm_bunch_clutch(&mut eng_ema, 0.5, 0.5, t_ema + 0.1);
-        let damped = eng_ema.update(Some(&make_bunch(0.62, 0.5, 0.12, 1.0)), t_ema_arm + 0.1);
-        assert!(damped.status_text.contains("CANCEL"));
+        // Landmarks are smoothed before the engine, so the clutch adds no EMA:
+        // a quick one-frame drag still counts.
+        let quick = eng_ema.update(Some(&make_bunch(0.62, 0.5, 0.12, 1.0)), t_ema_arm + 0.1);
+        assert!(quick.status_text.contains("RIGHT"), "{}", quick.status_text);
         eng_ema.update(Some(&make_bunch(0.62, 0.5, 0.40, 1.0)), t_ema_arm + 0.2);
-        let rel_damped = eng_ema.update(Some(&make_bunch(0.62, 0.5, 0.40, 1.0)), t_ema_arm + 0.3);
-        assert_eq!(rel_damped.action_type, ActionType::None);
+        let rel_quick = eng_ema.update(Some(&make_bunch(0.62, 0.5, 0.40, 1.0)), t_ema_arm + 0.3);
+        assert_eq!(rel_quick.key_name, Some(KeyName::Right));
 
         let mut ts = t_armed + 0.4;
         for pose in [
@@ -2040,6 +2067,69 @@ mod tests {
         eng.update(Some(&open), t + 1.3);
         let fwd = eng.update(Some(&open), t + 1.4);
         assert_eq!(fwd.action_type, ActionType::SwipeForward);
+    }
+
+    #[test]
+    fn test_armed_clutch_released_by_fist_like_pose_presses_key_then_fist_exits() {
+        let cfg = AppConfig {
+            flip_horizontal: true,
+            ..default_config()
+        };
+        let mut eng = ModesGestureEngine::new(cfg);
+        let t = lock_mode(&mut eng, 2, 0.0) + 0.1;
+        let pinch = |x: f64| make_pinch_hand(0.20, 0.80, false, x, 0.5, 1.0);
+        eng.update(Some(&pinch(0.5)), t);
+        eng.update(Some(&pinch(0.5)), t + 1.1);
+        let drag = eng.update(Some(&pinch(0.38)), t + 1.2);
+        assert!(drag.status_text.contains("LEFT"), "{}", drag.status_text);
+
+        // Thumb lifts, other fingers stay curled: reads as a fist. The drag must fire.
+        let fist = make_fist(0.38, 0.5, 1.0);
+        let a1 = eng.update(Some(&fist), t + 1.25);
+        assert_eq!(a1.active_mode, Some(LockedMode::Arrows));
+        let a2 = eng.update(Some(&fist), t + 1.3);
+        assert_eq!(a2.key_name, Some(KeyName::Left), "{}", a2.status_text);
+
+        // Holding the fist afterwards still exits the mode.
+        let mut exited = false;
+        for k in 1..=8 {
+            if eng
+                .update(Some(&fist), t + 1.3 + 0.05 * k as f64)
+                .active_mode
+                .is_none()
+            {
+                exited = true;
+                break;
+            }
+        }
+        assert!(exited);
+    }
+
+    #[test]
+    fn test_fist_grace_does_not_reset_a_bunch_clutch() {
+        let mut eng = ModesGestureEngine::new(default_config());
+        let t = lock_mode(&mut eng, 3, 0.0) + 0.1;
+        eng.update(Some(&make_fist(0.5, 0.5, 1.0)), t);
+        let bunch = make_bunch(0.5, 0.5, 0.12, 1.0);
+        eng.update(Some(&bunch), t + 0.05);
+        let held = eng.update(Some(&bunch), t + 0.15);
+        assert!(held.status_text.contains("HOLD"), "{}", held.status_text);
+        assert!(held.hold_progress > 0.05, "{}", held.hold_progress);
+    }
+
+    #[test]
+    fn test_one_frame_hand_drop_keeps_exit_fist_latched() {
+        let fist = make_fist(0.5, 0.5, 1.0);
+        let mut eng = ModesGestureEngine::new(default_config());
+        let t = lock_mode(&mut eng, 1, 0.0) + 0.1;
+        eng.update(Some(&fist), t);
+        let exited = eng.update(Some(&fist), t + 0.3);
+        assert_eq!(exited.active_mode, None);
+        eng.update(None, t + 0.35);
+        for k in 1..=20 {
+            let a = eng.update(Some(&fist), t + 0.35 + 0.1 * k as f64);
+            assert_ne!(a.phase, GesturePhase::Sleeping, "slept at step {k}");
+        }
     }
 
     #[test]
