@@ -71,6 +71,11 @@ Thời gian giữ trong bảng là giá trị trong `config.json` đi kèm.
 
 ### Ngủ và thức
 
+| Đánh thức | Ngủ, thoát chế độ |
+|:---:|:---:|
+| <img src="docs/gestures/wake-thumbs-up.png" width="140" alt="Giơ ngón cái"> | <img src="docs/gestures/fist.png" width="140" alt="Nắm tay"> |
+| Giơ ngón cái, giữ 1 giây | Nắm tay |
+
 | Cử chỉ | Kết quả |
 |---|---|
 | Giơ ngón cái 👍, giữ yên 1 giây | Đánh thức ứng dụng (`SLEEP` sang `AWAKE`) |
@@ -80,6 +85,11 @@ Thời gian giữ trong bảng là giá trị trong `config.json` đi kèm.
 Khi ngủ, ứng dụng chạy 10 khung hình mỗi giây để tiết kiệm CPU.
 
 ### Chọn và thoát chế độ
+
+| Chế độ 1: `SCROLL` | Chế độ 2: `ARROWS` | Chế độ 3: `NAVIGATE` |
+|:---:|:---:|:---:|
+| <img src="docs/gestures/mode-1-finger.png" width="140" alt="Giơ 1 ngón"> | <img src="docs/gestures/mode-2-fingers.png" width="140" alt="Giơ 2 ngón"> | <img src="docs/gestures/mode-3-fingers.png" width="140" alt="Giơ 3 ngón"> |
+| Giơ 1 ngón | Giơ 2 ngón | Giơ 3 ngón |
 
 | Cử chỉ | Kết quả |
 |---|---|
@@ -93,6 +103,11 @@ Sau khi chọn, chế độ bị khóa.
 Chỉ nắm tay mới thoát chế độ.
 
 ### Chế độ 1: `SCROLL` (cuộn trang)
+
+| Cuộn xuống | Cuộn lên |
+|:---:|:---:|
+| <img src="docs/gestures/scroll-down-pinch-index.png" width="140" alt="Chụm ngón cái với ngón trỏ rồi tách ra"> | <img src="docs/gestures/scroll-up-pinch-middle.png" width="140" alt="Chụm ngón cái với ngón giữa rồi tách ra"> |
+| Chụm cái và trỏ, rồi tách ra | Chụm cái và giữa, rồi tách ra |
 
 | Cử chỉ | Kết quả |
 |---|---|
@@ -109,6 +124,8 @@ Nếu cả năm đầu ngón chụm sát nhau, ứng dụng hiện `AMBIGUOUS` v
 
 Thao tác theo kiểu "chụm, kéo, thả":
 
+<img src="docs/gestures/arrows-clutch-drag.png" width="140" alt="Co ngón, chạm ngón cái vào ngón giữa, rồi kéo theo 4 hướng">
+
 1. Co các ngón và chạm đầu ngón cái vào đầu ngón trỏ hoặc ngón giữa. Chụm cả năm đầu ngón cũng được.
 2. Giữ yên 0.5 giây. Thanh trạng thái hiện `ARMED`.
 3. Giữ tư thế đó và kéo tay sang trái, phải, lên hoặc xuống. Thanh trạng thái hiện hướng, ví dụ `ARMED -> RIGHT`.
@@ -118,6 +135,11 @@ Nếu kéo chưa đủ xa, thanh trạng thái hiện `CANCEL` và ứng dụng 
 Muốn bấm lần nữa, lặp lại từ bước 1.
 
 ### Chế độ 3: `NAVIGATE` (điều hướng)
+
+| Back, Forward | `Esc` |
+|:---:|:---:|
+| <img src="docs/gestures/navigate-bunch-drag.png" width="140" alt="Chụm 5 đầu ngón rồi kéo trái hoặc phải"> | <img src="docs/gestures/esc-pinch-hold.png" width="140" alt="Chụm ngón cái với ngón trỏ và giữ"> |
+| Chụm 5 ngón, kéo trái hoặc phải, rồi mở tay | Chụm cái và trỏ, giữ 0.3 giây |
 
 | Cử chỉ | Kết quả |
 |---|---|
@@ -230,3 +252,14 @@ Cấu trúc mã nguồn trong `src/gesture_scroll/`:
 | `config.py` | Đọc và kiểm tra `config.json` |
 
 Các tệp `PLAN*.md` ghi lại kế hoạch thiết kế của từng phiên bản.
+
+Ảnh minh họa cử chỉ trong `docs/gestures/` được dựng bằng three.js trong `tools/gesture-renderer/`.
+Để dựng lại ảnh sau khi chỉnh tư thế tay:
+
+1. Chạy máy chủ nhỏ ở thư mục gốc:
+
+```powershell
+uv run python tools/gesture-renderer/serve.py
+```
+
+2. Mở `http://127.0.0.1:8765/` để xem trước, hoặc `http://127.0.0.1:8765/?save=1` để ghi đè các tệp PNG.

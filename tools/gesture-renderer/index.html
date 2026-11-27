@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Gesture renderer</title>
+<style>
+  body { margin: 16px; font: 14px system-ui, sans-serif; background: #e9edf3; }
+  #grid { display: flex; flex-wrap: wrap; gap: 12px; }
+  figure { margin: 0; text-align: center; }
+  figure img { width: 360px; height: 360px; border: 1px solid #ccd; background: #fff; }
+  #status { margin: 8px 0; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="status">Rendering…</div>
+<div id="grid"></div>
+<script type="module">
+import * as THREE from 'three';
+import { OutlineEffect } from 'three/addons/effects/OutlineEffect.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+
+const SIZE = 512;
+const BG = 0xf4f6fa;
+const SKIN = 0xf2c29b;
+const BLUE = 0x2f6fe0;
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1);
+renderer.setSize(SIZE, SIZE);
+renderer.setClearColor(BG);
+const effect = new OutlineEffect(renderer, { defaultThickness: 0.008, defaultColor: [0.12, 0.14, 0.2] });
+
+// Two-tone gradient for a flat, cartoon look.
+const ramp = new THREE.DataTexture(new Uint8Array([150, 215, 255]), 3, 1, THREE.RedFormat);
+ramp.minFilter = ramp.magFilter = THREE.NearestFilter;
+ramp.needsUpdate = true;
+const skin = new THREE.MeshToonMaterial({ color: SKIN, gradientMap: ramp });
+const blue = new THREE.MeshBasicMaterial({ color: BLUE, side: THREE.DoubleSide });
+blue.userData.outlineParameters = { visible: false };
+
+// ---------- hand rig ----------
+// Palm faces +z (the viewer), fingers point +y, thumb on the -x side.
+// Rotating a joint by +x curls it toward the palm; rotation.z spreads it.
+const FINGERS = {
+  index:  { x: -0.33, len: [0.50, 0.30, 0.24], r: 0.100, splay: 0.08 },
+  middle: { x: -0.11, len: [0.56, 0.34, 0.26], r: 0.102, splay: 0.0 },
+  ring:   { x:  0.11, len: [0.51, 0.32, 0.24], r: 0.098, splay: -0.06 },
+  pinky:  { x:  0.32, len: [0.40, 0.25, 0.20], r: 0.086, splay: -0.14 },
+};
+const THUMB_LEN = [0.5, 0.38, 0.3];
+
+function segment(len, r) {
+  const g = new THREE.Group();
+  const m = new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 6, 20), skin);
+  m.position.y = len / 2;
+  g.add(m);
+  return g;
+}
+
+function chain(lengths, r) {
+  const joints = [];
+  let parent = null;
+  for (const len of lengths) {
+    const j = segment(len, r);
+    if (parent) { j.position.y = parent.userData.len; parent.add(j); }
+    j.userData.len = len;
+    joints.push(j);
+    parent = j;
+  }
+  const tip = new THREE.Object3D();
+  tip.position.y = lengths.at(-1) + r * 0.6;
+  joints.at(-1).add(tip);
+  return { joints, tip };
+}
+
+function buildHand() {
+  const root = new THREE.Group();
+  const palm = new THREE.Mesh(new RoundedBoxGeometry(0.94, 1.02, 0.36, 5, 0.17), skin);
+  palm.position.y = 0.5;
+  root.add(palm);
+  const wrist = new THREE.Mesh(new THREE.CapsuleGeometry(0.34, 0.35, 6, 20), skin);
+  wrist.position.y = -0.25;
+  root.add(wrist);
+
+  const fingers = {};
+  for (const [name, f] of Object.entries(FINGERS)) {
+    const c = chain(f.len, f.r);
+    c.joints[0].position.set(f.x, 0.98, 0.0);
+    c.base = { splay: f.splay };
+    root.add(c.joints[0]);
+    fingers[name] = c;
+  }
+  const thumb = chain(THUMB_LEN, 0.112);
+  thumb.joints[0].position.set(-0.4, 0.3, 0.1);
+  root.add(thumb.joints[0]);
+  return { root, fingers, thumb };
+}
+
+function curl(hand, name, [a, b, c], splayAdd = 0) {
+  const f = hand.fingers[name];
+  f.joints[0].rotation.set(a, 0, f.base.splay + splayAdd);
+  f.joints[1].rotation.set(b, 0, 0);
+  f.joints[2].rotation.set(c, 0, 0);
+}
+
+function thumbPose(hand, [z0, x0], [b, c]) {
+  const t = hand.thumb;
+  t.joints[0].rotation.set(x0, 0, z0);
+  t.joints[1].rotation.set(b, 0, 0);
+  t.joints[2].rotation.set(c, 0, 0);
+}
+
+// Cyclic coordinate descent: rotate thumb joints so its tip reaches `target`.
+function thumbTo(hand, target) {
+  const t = hand.thumb;
+  const jp = new THREE.Vector3(), ep = new THREE.Vector3();
+  const q = new THREE.Quaternion(), pq = new THREE.Quaternion();
+  for (let it = 0; it < 60; it++) {
+    for (let i = t.joints.length - 1; i >= 0; i--) {
+      const j = t.joints[i];
+      hand.root.updateMatrixWorld(true);
+      j.getWorldPosition(jp);
+      t.tip.getWorldPosition(ep);
+      const from = ep.clone().sub(jp).normalize();
+      const to = target.clone().sub(jp).normalize();
+      q.setFromUnitVectors(from, to);
+      j.parent.getWorldQuaternion(pq);
+      const local = pq.clone().invert().multiply(q).multiply(pq);
+      j.quaternion.premultiply(local);
+    }
+  }
+  hand.root.updateMatrixWorld(true);
+}
+
+const worldOf = (obj, offset = [0, 0, 0]) => {
+  obj.parent.updateMatrixWorld(true);
+  return obj.localToWorld(new THREE.Vector3(...offset));
+};
+const tipOf = (hand, name) => worldOf(hand.fingers[name].tip);
+
+// ---------- flat 2D overlays ----------
+function arrow(scene, from, to, { both = false, w = 0.09, head = 0.26 } = {}) {
+  const a = new THREE.Vector2(...from), b = new THREE.Vector2(...to);
+  const d = b.clone().sub(a), L = d.length(); d.normalize();
+  const n = new THREE.Vector2(-d.y, d.x);
+  const p = (s, o) => a.clone().addScaledVector(d, s).addScaledVector(n, o);
+  const s0 = both ? head : 0, s1 = L - head;
+  const pts = [p(s0, w / 2), p(s1, w / 2), p(s1, head * 0.62), p(L, 0), p(s1, -head * 0.62), p(s1, -w / 2), p(s0, -w / 2)];
+  if (both) pts.push(p(head, -head * 0.62), p(0, 0), p(head, head * 0.62));
+  const mesh = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(pts)), blue);
+  mesh.position.z = 1.4;
+  scene.add(mesh);
+}
+
+function clock(scene, [x, y], r = 0.3) {
+  const ring = new THREE.Mesh(new THREE.RingGeometry(r * 0.8, r, 48), blue);
+  ring.position.set(x, y, 1.4);
+  scene.add(ring);
+  const hands = [[0, r * 0.55, 0.06], [r * 0.4, 0, 0.06]];
+  for (const [dx, dy, w] of hands) {
+    const len = Math.hypot(dx, dy);
+    const bar = new THREE.Mesh(new THREE.PlaneGeometry(len < 1e-6 ? w : (dx ? len : w), dy ? len : w), blue);
+    bar.position.set(x + dx / 2, y + dy / 2, 1.4);
+    scene.add(bar);
+  }
+}
+
+// ---------- poses ----------
+const FIST = [1.55, 1.75, 1.05];
+const STRAIGHT = [0.02, 0.04, 0.02];
+
+function foldedThumb(hand, onto = 'middle', seg = 1) {
+  // Thumb lies across the front of the curled fingers.
+  thumbPose(hand, [0.9, 0.6], [0.5, 0.4]);
+  const target = worldOf(hand.fingers[onto].joints[seg], [0, 0.05, 0.16]);
+  thumbTo(hand, target);
+}
+
+const POSES = {
+  'wake-thumbs-up': (hand, scene) => {
+    for (const n of ['index', 'middle', 'ring', 'pinky']) curl(hand, n, FIST);
+    hand.thumb.joints[0].position.set(-0.4, 0.72, 0.12);
+    thumbPose(hand, [Math.PI / 2, 0.0], [0.0, 0.0]);
+    hand.root.rotation.z = -Math.PI / 2;
+    hand.root.position.set(-0.6, 0.55, 0);
+  },
+  'fist': (hand) => {
+    for (const n of ['index', 'middle', 'ring', 'pinky']) curl(hand, n, FIST);
+    foldedThumb(hand, 'middle', 1);
+  },
+  'mode-1-finger': (hand) => {
+    curl(hand, 'index', STRAIGHT);
+    for (const n of ['middle', 'ring', 'pinky']) curl(hand, n, FIST);
+    foldedThumb(hand, 'middle', 1);
+  },
+  'mode-2-fingers': (hand) => {
+    curl(hand, 'index', STRAIGHT, 0.14);
+    curl(hand, 'middle', STRAIGHT, -0.1);
+    for (const n of ['ring', 'pinky']) curl(hand, n, FIST);
+    foldedThumb(hand, 'ring', 1);
+  },
+  'mode-3-fingers': (hand) => {
+    curl(hand, 'index', STRAIGHT, 0.12);
+    curl(hand, 'middle', STRAIGHT);
+    curl(hand, 'ring', STRAIGHT, -0.08);
+    curl(hand, 'pinky', FIST);
+    foldedThumb(hand, 'pinky', 1);
+  },
+  'scroll-down-pinch-index': (hand, scene) => {
+    curl(hand, 'index', [1.0, 0.95, 0.45]);
+    curl(hand, 'middle', STRAIGHT, -0.02);
+    curl(hand, 'ring', STRAIGHT, -0.06);
+    curl(hand, 'pinky', STRAIGHT, -0.12);
+    thumbPose(hand, [0.6, 0.5], [0.2, 0.2]);
+    thumbTo(hand, tipOf(hand, 'index'));
+    arrow(scene, [-1.45, 1.75], [-0.85, 2.3], { both: true });
+    arrow(scene, [1.3, 1.7], [1.3, 0.5]);
+  },
+  'scroll-up-pinch-middle': (hand, scene) => {
+    curl(hand, 'index', STRAIGHT, 0.22);
+    curl(hand, 'middle', [1.05, 0.95, 0.45]);
+    curl(hand, 'ring', STRAIGHT, -0.12);
+    curl(hand, 'pinky', STRAIGHT, -0.22);
+    thumbPose(hand, [0.45, 0.6], [0.2, 0.2]);
+    thumbTo(hand, tipOf(hand, 'middle'));
+    arrow(scene, [-1.45, 1.75], [-0.85, 2.3], { both: true });
+    arrow(scene, [1.3, 0.5], [1.3, 1.7]);
+  },
+  'arrows-clutch-drag': (hand, scene) => {
+    curl(hand, 'index', [0.8, 1.0, 0.6], 0.05);
+    curl(hand, 'middle', [0.85, 1.0, 0.6]);
+    curl(hand, 'ring', [0.9, 1.05, 0.6]);
+    curl(hand, 'pinky', [0.95, 1.1, 0.6]);
+    thumbPose(hand, [0.5, 0.6], [0.2, 0.2]);
+    thumbTo(hand, tipOf(hand, 'middle'));
+    arrow(scene, [0.1, 1.95], [0.1, 2.45]);
+    arrow(scene, [0.95, 0.15], [0.95, -0.4]);
+    arrow(scene, [-0.95, 0.9], [-1.5, 0.9]);
+    arrow(scene, [0.95, 0.9], [1.5, 0.9]);
+  },
+  'navigate-bunch-drag': (hand, scene) => {
+    // Bird-beak: fingers lean forward and converge so all five tips meet.
+    curl(hand, 'index', [1.05, 0.45, 0.2], -0.2);
+    curl(hand, 'middle', [1.05, 0.4, 0.15], -0.02);
+    curl(hand, 'ring', [1.1, 0.45, 0.2], 0.16);
+    curl(hand, 'pinky', [1.2, 0.55, 0.25], 0.4);
+    thumbPose(hand, [0.3, 0.8], [0.2, 0.2]);
+    hand.root.updateMatrixWorld(true);
+    const c = new THREE.Vector3();
+    for (const n of ['index', 'middle', 'ring', 'pinky']) c.add(tipOf(hand, n));
+    thumbTo(hand, c.multiplyScalar(0.25).add(new THREE.Vector3(0, -0.02, 0.06)));
+    hand.root.rotation.y = -1.35;
+    arrow(scene, [-0.95, 0.9], [-1.5, 0.9]);
+    arrow(scene, [0.95, 0.9], [1.5, 0.9]);
+  },
+  'esc-pinch-hold': (hand, scene) => {
+    curl(hand, 'index', [1.0, 0.95, 0.45]);
+    curl(hand, 'middle', STRAIGHT, -0.02);
+    curl(hand, 'ring', STRAIGHT, -0.06);
+    curl(hand, 'pinky', STRAIGHT, -0.12);
+    thumbPose(hand, [0.6, 0.5], [0.2, 0.2]);
+    thumbTo(hand, tipOf(hand, 'index'));
+    clock(scene, [-1.15, 2.1]);
+  },
+};
+
+const VIEW_Y = {
+  'scroll-down-pinch-index': -0.8,
+  'scroll-up-pinch-middle': -0.8,
+  'arrows-clutch-drag': -0.45,
+  'esc-pinch-hold': -0.8,
+};
+
+function renderPose(name) {
+  const scene = new THREE.Scene();
+  scene.add(new THREE.AmbientLight(0xffffff, 1.4));
+  const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+  sun.position.set(-2, 3, 5);
+  scene.add(sun);
+  const hand = buildHand();
+  scene.add(hand.root);
+  POSES[name](hand, scene);
+  // Pinch poses curl toward the viewer; turn the hand so the thumb ring shows.
+  const view = new URLSearchParams(location.search).get('view');
+  if (view !== null) hand.root.rotation.y = Number(view);
+  else if (VIEW_Y[name] !== undefined) hand.root.rotation.y = VIEW_Y[name];
+  const cam = new THREE.PerspectiveCamera(30, 1, 0.1, 50);
+  cam.position.set(0, 0.9, 7.4);
+  cam.lookAt(0, 0.9, 0);
+  effect.render(scene, cam);
+  return renderer.domElement.toDataURL('image/png');
+}
+
+const only = new URLSearchParams(location.search).get('only');
+const save = new URLSearchParams(location.search).get('save') === '1';
+const names = only ? only.split(',') : Object.keys(POSES);
+const grid = document.getElementById('grid');
+const done = [];
+for (const name of names) {
+  const url = renderPose(name);
+  const fig = document.createElement('figure');
+  fig.innerHTML = `<img src="${url}" alt="${name}"><figcaption>${name}</figcaption>`;
+  grid.append(fig);
+  if (save) {
+    const blob = await (await fetch(url)).blob();
+    const res = await fetch(`/save/${name}`, { method: 'POST', body: blob });
+    done.push(`${name}:${res.status}`);
+  }
+}
+document.getElementById('status').textContent = save ? `Saved ${done.join(' ')}` : `Rendered ${names.length}`;
+window.renderDone = true;
+</script>
+</body>
+</html>
